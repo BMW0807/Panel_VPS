@@ -48,9 +48,13 @@ func pendingChanges(ctx context.Context, version string) ([]string, error) {
 		return nil, err
 	}
 	git := func(args ...string) (string, error) {
-		// The checkout may belong to another user, which git refuses by default.
-		args = append([]string{"GIT_TERMINAL_PROMPT=0", "git", "-c", "safe.directory=" + dir, "-C", dir}, args...)
+		args = append([]string{"GIT_TERMINAL_PROMPT=0", "LC_ALL=C", "git", "-C", dir}, args...)
 		out, err := hostCommand(ctx, "env", args...).CombinedOutput()
+		// Git refuses a checkout owned by someone else. Keep it that way: its owner
+		// could otherwise run anything as root through hooks or install.sh.
+		if err != nil && strings.Contains(string(out), "dubious ownership") {
+			return "", errors.New("katalog panelu musi należeć do roota. Wykonaj na serwerze: chown -R root:root " + dir)
+		}
 		if err != nil {
 			return "", errors.New("git: " + strings.TrimSpace(string(out)))
 		}

@@ -17,11 +17,10 @@ main() {
   fi
 
   echo "Pobieram najnowszą wersję…"
-  # The checkout may belong to another user, which git refuses by default.
-  git -c safe.directory="$dir" pull --ff-only
+  git pull --ff-only
 
   echo "Buduję panel (kilka minut)…"
-  docker build -t vps-panel --build-arg VERSION="$(git -c safe.directory="$dir" rev-parse --short=12 HEAD)" .
+  docker build -t vps-panel --build-arg VERSION="$(git rev-parse --short=12 HEAD)" .
 
   if [ ! -f .env ]; then
     docker run --rm -it -v "$dir:/out" vps-panel setup /out/.env

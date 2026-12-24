@@ -181,6 +181,7 @@ W zakładce **Gry** wybierz grę, ustaw ją i kliknij **Utwórz serwer**. Pierws
 | Strona się nie otwiera | `docker compose --profile https ps` pokaże, czy kontenery działają, a `docker compose logs panel` pokaże błędy |
 | Błąd certyfikatu | `docker compose --profile https logs caddy`; sprawdź, czy domena wskazuje na serwer i czy porty 80 i 443 są otwarte |
 | `address already in use` | inny program zajmuje port. Dla 80 i 443 użyj opcji C. Przy 8080 zmień `ADDR` w `.env`; w opcji A zmień też port w `docker-compose.yml` |
+| `dubious ownership` przy aktualizacji | katalog panelu musi należeć do roota: `chown -R root:root /opt/panel-vps` |
 | „Za dużo prób logowania” | odczekaj minutę |
 | Logowanie działa, ale wykresy i terminal nie | proxy nie przepuszcza WebSocketów, patrz opcja C |
 | Aplikacja: „Brak połączenia z serwerem” | sprawdź adres i to, czy `CORS_ORIGINS` w `.env` zawiera wartości z `.env.example` |
