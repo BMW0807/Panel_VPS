@@ -22,6 +22,7 @@ import (
 const (
 	tokenTTL       = 12 * time.Hour
 	attemptsPerMin = 5
+	hashingWait    = 3 * time.Second
 )
 
 type auth struct {
@@ -29,12 +30,12 @@ type auth struct {
 	mu       sync.Mutex
 	window   time.Time
 	attempts map[string]int
-	hashing  sync.Mutex
+	hashing  chan struct{} // one slot per password check in progress
 }
 
 type expiryKey struct{}
 
-func newAuth(c config) *auth { return &auth{config: c} }
+func newAuth(c config) *auth { return &auth{config: c, hashing: make(chan struct{}, 2)} }
 
 // allow counts login attempts per IP in one-minute windows.
 func (a *auth) allow(ip string) bool {
@@ -76,11 +77,19 @@ func (a *auth) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "Nieprawidłowe dane logowania.")
 		return
 	}
+	// Few hashes at a time: caps CPU use and guessing speed across all addresses.
+	// The wait is bounded, so a flood cannot build an endless queue.
+	select {
+	case a.hashing <- struct{}{}:
+	case <-r.Context().Done():
+		return
+	case <-time.After(hashingWait):
+		fail(w, http.StatusServiceUnavailable, "Serwer jest przeciążony próbami logowania. Spróbuj ponownie.")
+		return
+	}
 	// Both checks always run, so timing does not reveal a valid username.
-	// One hash at a time: caps CPU use and guessing speed across all addresses.
-	a.hashing.Lock()
 	passwordOK := bcrypt.CompareHashAndPassword([]byte(a.passwordHash), []byte(in.Password)) == nil
-	a.hashing.Unlock()
+	<-a.hashing
 	userOK := subtle.ConstantTimeCompare([]byte(in.Username), []byte(a.user)) == 1
 	if !passwordOK || !userOK {
 		fail(w, http.StatusUnauthorized, "Nieprawidłowy login lub hasło.")

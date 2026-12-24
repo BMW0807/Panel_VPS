@@ -179,3 +179,19 @@ func TestSocketClosesWhenTokenExpires(t *testing.T) {
 		t.Error("socket outlived its token")
 	}
 }
+
+func TestLoginWaitIsBounded(t *testing.T) {
+	_, c := testServer(t)
+	a := newAuth(c)
+	for range cap(a.hashing) {
+		a.hashing <- struct{}{}
+	}
+	login := http.HandlerFunc(a.login)
+	if w := call(login, "POST", "/api/login", `{"username":"admin","password":"correct horse"}`); w.Code != 503 {
+		t.Error("login did not give up on a full queue:", w.Code)
+	}
+	<-a.hashing
+	if w := call(login, "POST", "/api/login", `{"username":"admin","password":"correct horse"}`); w.Code != 200 {
+		t.Error("login failed with a free slot:", w.Code)
+	}
+}
