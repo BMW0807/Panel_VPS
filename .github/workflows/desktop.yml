@@ -14,7 +14,9 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v5
+      # actions/checkout cannot fetch commits from a SHA-256 repository like this one
+      - run: git clone --depth 1 --branch "${{ github.ref_name }}" "${{ github.server_url }}/${{ github.repository }}" .
+        working-directory: .
       - uses: actions/setup-node@v5
         with:
           node-version: 24
