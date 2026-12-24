@@ -13,6 +13,7 @@ const titles: Record<string, string> = {
   create: 'Tworzenie kontenera',
   backup: 'Kopia zapasowa serwera',
   restore: 'Przywracanie serwera',
+  paper: 'Zmiana na Paper, serwer',
   'panel-update': 'Aktualizacja panelu',
 }
 

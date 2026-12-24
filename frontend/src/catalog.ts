@@ -54,8 +54,8 @@ export const games: Game[] = [
     connect: '25565',
     fields: [
       { env: 'MOTD', label: 'Opis na liście serwerów', default: 'Serwer Minecraft' },
-      { env: 'VERSION', label: 'Wersja', default: 'LATEST', hint: 'Np. 1.21.4 albo LATEST, czyli najnowsza przy każdym starcie.' },
-      { env: 'TYPE', label: 'Rodzaj', default: 'VANILLA', options: { VANILLA: 'Zwykły', PAPER: 'Paper (wtyczki)', FABRIC: 'Fabric (mody)', FORGE: 'Forge (mody)', NEOFORGE: 'NeoForge (mody)' } },
+      { env: 'VERSION', label: 'Wersja', default: 'LATEST', hint: 'Najlepiej wpisz wersję, którą mają gracze, np. 1.21.4. LATEST to najnowsza przy każdym starcie, ale Paper bywa wtedy starszy niż gra. Dla istniejącego świata nie wpisuj wersji starszej niż dotychczasowa, bo go uszkodzi.' },
+      { env: 'TYPE', label: 'Rodzaj', default: 'PAPER', options: { PAPER: 'Paper (wtyczki)', VANILLA: 'Zwykły, bez dodatków', FABRIC: 'Fabric (mody)', FORGE: 'Forge (mody)', NEOFORGE: 'NeoForge (mody)' } },
       { env: 'MEMORY', label: 'Pamięć dla gry', default: '2G', options: { '1G': '1 GB', '2G': '2 GB', '4G': '4 GB', '6G': '6 GB', '8G': '8 GB', '12G': '12 GB' } },
       difficulty,
       players,

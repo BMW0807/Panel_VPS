@@ -40,9 +40,11 @@ type ListProps = {
   console?: (c: Container) => { commands?: boolean; hint?: string } | undefined
   mods?: (c: Container) => boolean
   backups?: boolean
+  /** Shown below the list, with the containers in it. */
+  children?: (shown: Container[]) => ReactNode
 }
 
-export function ContainerList({ filter, empty, details, console, mods, backups }: ListProps) {
+export function ContainerList({ filter, empty, details, console, mods, backups, children }: ListProps) {
   const { busy: jobRunning, finished, start } = useJobs()
   const [list, setList] = useState<Container[]>()
   const [stats, setStats] = useState<Record<string, Usage>>({})
@@ -224,6 +226,7 @@ export function ContainerList({ filter, empty, details, console, mods, backups }
           )
         })}
       </ul>
+      {shown && children?.(shown)}
       {modsOf && <ModsDialog id={modsOf.id} name={modsOf.name} running={modsOf.state === 'running'} onClose={() => setModsOf(undefined)} />}
       {stream && <StreamDialog {...stream} onClose={() => setStream(undefined)} />}
       {question && <Confirm question={question} onClose={() => setQuestion(undefined)} />}

@@ -3,8 +3,10 @@ import { bytes, request, session } from './api'
 import { ContainerList, type Container } from './Containers'
 import { type Game, type GameField, games } from './catalog'
 import { useJobs } from './Job'
+import { Mods } from './Mods'
 import { Confirm, ErrorNote, Field, FormDialog, PageTitle, type Question } from './ui'
 
+const isMinecraft = (game: string) => game.startsWith('minecraft-')
 const gameOf = (c: Container) => games.find((g) => g.id === c.game)
 
 /** The address players type in; through an SSH tunnel the panel cannot know it. */
@@ -146,16 +148,38 @@ function Backups({ onAsk }: { onAsk: (q: Question) => void }) {
   )
 }
 
-export function Games() {
+function MinecraftMods({ servers }: { servers: Container[] }) {
+  // By name: switching to Paper gives the server a new container id.
+  const [name, setName] = useState('')
+  const server = servers.find((s) => s.name === name) ?? servers[0]
+  return (
+    <section className="mt-8 rounded-lg bg-surface p-4 md:p-5">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="font-semibold">Wtyczki i mody</h2>
+        {servers.length > 1 && (
+          <select className="field w-auto" aria-label="Serwer" value={server.name} onChange={(e) => setName(e.target.value)}>
+            {servers.map((s) => (
+              <option key={s.id}>{s.name}</option>
+            ))}
+          </select>
+        )}
+      </div>
+      <Mods key={server.id} id={server.id} running={server.state === 'running'} />
+    </section>
+  )
+}
+
+/** Minecraft has a view of its own; `minecraft` picks which of the two this is. */
+export function Games({ minecraft = false }: { minecraft?: boolean }) {
   const { busy } = useJobs()
   const [creating, setCreating] = useState<Game>()
   const [question, setQuestion] = useState<Question>()
   return (
     <>
-      <PageTitle title="Serwery gier" />
+      <PageTitle title={minecraft ? 'Minecraft' : 'Serwery gier'} />
       <ContainerList
-        filter={(c) => c.game !== ''}
-        empty="Nie masz jeszcze serwera. Wybierz grę poniżej."
+        filter={(c) => c.game !== '' && isMinecraft(c.game) === minecraft}
+        empty={minecraft ? 'Nie masz jeszcze serwera Minecrafta. Postaw pierwszy poniżej.' : 'Nie masz jeszcze serwera. Wybierz grę poniżej.'}
         details={(c) => (
           <>
             <span>{gameOf(c)?.name ?? c.game}</span>
@@ -163,13 +187,18 @@ export function Games() {
           </>
         )}
         console={(c) => gameOf(c) && { commands: gameOf(c)!.commands, hint: gameOf(c)!.hint }}
-        mods={(c) => gameOf(c)?.mods ?? false}
+        mods={(c) => !minecraft && (gameOf(c)?.mods ?? false)}
         backups
-      />
+      >
+        {(shown) => {
+          const servers = shown.filter((c) => c.game === 'minecraft-java')
+          return servers.length > 0 && <MinecraftMods servers={servers} />
+        }}
+      </ContainerList>
       <section className="mt-8">
         <h2 className="mb-3 font-semibold">Postaw nowy serwer</h2>
         <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-          {games.map((g) => (
+          {games.filter((g) => isMinecraft(g.id) === minecraft).map((g) => (
             <li key={g.id} className="flex items-center justify-between gap-3 rounded-lg bg-surface py-3 pr-3 pl-4">
               <span>
                 <span className="block font-medium">{g.name}</span>

@@ -166,7 +166,7 @@ docker compose --profile https down
 
 ## 6. Serwery gier
 
-W zakładce **Gry** wybierz grę, ustaw ją i kliknij **Utwórz serwer**. Pierwszy start trwa kilka minut, bo gra dopiero się pobiera; postęp widać w **Logach**.
+Minecraft ma własną zakładkę **Minecraft**, pozostałe gry są w zakładce **Gry**. Wybierz grę, ustaw ją i kliknij **Utwórz serwer**. Pierwszy start trwa kilka minut, bo gra dopiero się pobiera; postęp widać w **Logach**.
 
 | Gra | Pamięć | Porty do otwarcia w zaporze dostawcy VPS |
 |---|---|---|
@@ -189,12 +189,14 @@ W zakładce **Gry** wybierz grę, ustaw ją i kliknij **Utwórz serwer**. Pierws
 
 | Gra | Co zrobić |
 |---|---|
-| Minecraft Java | Utwórz serwer z rodzajem Paper (wtyczki) albo Fabric, Forge lub NeoForge (mody). Potem **Mody**, wyszukaj i **Zainstaluj**. Panel dobiera wersję i wymagane dodatki z [Modrinth](https://modrinth.com). Możesz też wgrać własny plik `.jar`. |
+| Minecraft Java | Zakładka **Minecraft → Wtyczki i mody**: wybierz z katalogu [Modrinth](https://modrinth.com) albo wgraj własny plik `.jar`. Panel dobiera wersję i wymagane dodatki. Serwer musi mieć rodzaj Paper (wtyczki) albo Fabric, Forge lub NeoForge (mody). |
 | Factorio | **Mody → Wgraj plik**, archiwum `.zip` z [mods.factorio.com](https://mods.factorio.com) |
 | Valheim | Utwórz serwer z włączoną opcją **Mody (BepInEx)**, potem wgraj `.dll` lub `.zip` z [Thunderstore](https://thunderstore.io/c/valheim/) |
 
 - Po każdej zmianie zrestartuj serwer. Przed większą zrób **Kopię**.
-- Zmiana rodzaju istniejącego serwera: zrób kopię, zatrzymaj go i usuń, a potem utwórz pod tą samą nazwą z innym rodzajem. Świat zostanie.
+- Zwykły serwer Minecrafta zmienisz przyciskiem **Zmień na Paper**. Panel zrobi kopię świata i zachowa wersję gry. Dla najnowszych wersji Minecrafta Paper bywa jeszcze wydaniem testowym.
+- Powrót z Paper: usuń serwer, utwórz pod tą samą nazwą z rodzajem Zwykły i tą samą wersją, a potem przywróć kopię sprzed zmiany.
+- Nie uruchamiaj istniejącego świata w starszej wersji gry, bo to go uszkodzi.
 - Mody Fabric, Forge i NeoForge gracze zwykle muszą mieć także u siebie. Wtyczek Paper nie muszą.
 - Przy modach wpisz konkretną wersję gry zamiast `LATEST`, bo po aktualizacji Minecrafta mody mogą przestać działać.
 
@@ -231,6 +233,7 @@ backend/            Go: REST, WebSockety, jeden plik na moduł
   create.go         tworzenie kontenerów
   backup.go         kopie zapasowe gier
   mods.go           mody i wtyczki (Modrinth, wgrywanie)
+  paper.go          zmiana serwera Minecrafta na Paper
   command.go        polecenia do konsoli gry
   packages.go       apt
   services.go       usługi systemd
@@ -252,6 +255,7 @@ frontend/src-tauri/ powłoka Tauri 2 dla komputera i Androida
 | POST | `/api/containers/{id}/backup` | kopia zapasowa serwera gry |
 | POST | `/api/containers/{id}/command` | polecenie do konsoli gry |
 | GET, POST | `/api/containers/{id}/mods`, `/mods/search` | lista, instalacja i wyszukiwanie modów |
+| POST | `/api/containers/{id}/paper` | zmiana zwykłego serwera na Paper |
 | PUT, DELETE | `/api/containers/{id}/mods/file` | wgranie i usunięcie pliku moda |
 | GET, DELETE | `/api/backups`, `/api/backups/{file}` | lista i usuwanie kopii |
 | POST | `/api/backups/{file}/restore` | przywraca kopię |

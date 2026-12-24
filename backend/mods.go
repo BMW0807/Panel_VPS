@@ -33,6 +33,7 @@ type modSupport struct {
 	Extensions []string `json:"extensions"` // accepted uploads
 	Loaders    []string `json:"loaders"`    // Modrinth loaders; empty means upload only
 	Reason     string   `json:"reason"`     // why mods are impossible
+	CanSwitch  bool     `json:"canSwitch"`  // switchToPaper would help
 	unzip      bool
 }
 
@@ -46,7 +47,7 @@ func supportFor(d gameData) modSupport {
 		case "FABRIC", "FORGE", "NEOFORGE":
 			return modSupport{Folder: "mods", Extensions: jar, Loaders: []string{strings.ToLower(kind)}}
 		}
-		return modSupport{Reason: "Zwykły serwer Minecrafta nie obsługuje dodatków. Zrób kopię, zatrzymaj i usuń ten serwer (świat zostanie), a potem utwórz go pod tą samą nazwą z rodzajem Paper (wtyczki) albo Fabric, Forge lub NeoForge (mody)."}
+		return modSupport{CanSwitch: d.plainMinecraft(), Reason: "Zwykły serwer Minecrafta nie obsługuje wtyczek. Paper to ten sam Minecraft z obsługą wtyczek; gracze nie muszą nic instalować."}
 	case "factorio":
 		return modSupport{Folder: "mods", Extensions: []string{".zip"}}
 	case "valheim":
@@ -329,6 +330,7 @@ func openRegular(root *os.Root, name string) (*os.File, error) {
 var (
 	modrinthAPI = "https://api.modrinth.com/v2"
 	modrinthCDN = "https://cdn.modrinth.com/"
+	modCategory = regexp.MustCompile(`^[a-z-]{1,30}$`)
 	projectID   = regexp.MustCompile(`^[\w!@$()+.-]{2,64}$`)
 	modrinth    = &http.Client{Timeout: 5 * time.Minute}
 )
@@ -389,7 +391,16 @@ func searchMods(w http.ResponseWriter, r *http.Request) {
 	for i, l := range support.Loaders {
 		loaders[i] = "categories:" + l
 	}
-	facets := "[" + jsonList(loaders...) + "," + jsonList("versions:"+version) + "," + jsonList("server_side:required", "server_side:optional") + "]"
+	category := r.URL.Query().Get("category")
+	if category != "" && !modCategory.MatchString(category) {
+		fail(w, http.StatusBadRequest, "Nieprawidłowa kategoria.")
+		return
+	}
+	facets := "[" + jsonList(loaders...) + "," + jsonList("versions:"+version) + "," + jsonList("server_side:required", "server_side:optional")
+	if category != "" {
+		facets += "," + jsonList("categories:"+category)
+	}
+	facets += "]"
 	var found struct {
 		Hits []struct {
 			ID          string `json:"project_id"`

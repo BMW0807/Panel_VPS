@@ -1,4 +1,4 @@
-import { Activity, Box, Cog, Gamepad2, LogOut, Package, Server, SquareTerminal } from 'lucide-react'
+import { Activity, Box, Cog, Gamepad2, LogOut, Package, Pickaxe, Server, SquareTerminal } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { session, useMetrics } from './api'
 import { Containers } from './Containers'
@@ -14,6 +14,7 @@ import { TerminalView } from './Term'
 const views = [
   { hash: '#zasoby', label: 'Zasoby', Icon: Activity },
   { hash: '#kontenery', label: 'Kontenery', Icon: Box },
+  { hash: '#minecraft', label: 'Minecraft', Icon: Pickaxe },
   { hash: '#gry', label: 'Gry', Icon: Gamepad2 },
   { hash: '#uslugi', label: 'Usługi', Icon: Cog },
   { hash: '#pakiety', label: 'Pakiety', Icon: Package },
@@ -73,7 +74,8 @@ function Shell() {
           <main className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
             {view === '#zasoby' && <Dashboard samples={samples} />}
             {view === '#kontenery' && <Containers />}
-            {view === '#gry' && <Games />}
+            {view === '#minecraft' && <Games key="minecraft" minecraft />}
+            {view === '#gry' && <Games key="gry" />}
             {view === '#uslugi' && <Services />}
             {view === '#pakiety' && <Packages />}
             {view === '#serwer' && <System />}

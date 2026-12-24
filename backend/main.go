@@ -53,6 +53,7 @@ func routes(c config) http.Handler {
 	api.HandleFunc("POST /api/containers", createContainer)
 	api.HandleFunc("POST /api/containers/{id}/backup", startBackup)
 	api.HandleFunc("POST /api/containers/{id}/command", gameCommand)
+	api.HandleFunc("POST /api/containers/{id}/paper", switchToPaper)
 	api.HandleFunc("GET /api/containers/{id}/mods", listMods)
 	api.HandleFunc("POST /api/containers/{id}/mods", installMod)
 	api.HandleFunc("GET /api/containers/{id}/mods/search", searchMods)
