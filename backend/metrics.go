@@ -132,7 +132,7 @@ func readMounts() []mount {
 		if seen[p.Device] || strings.HasPrefix(p.Device, "/dev/loop") {
 			continue
 		}
-		u, err := disk.Usage(hostRoot() + p.Mountpoint)
+		u, err := disk.Usage(hostRoot + p.Mountpoint)
 		if err != nil || u.Total == 0 {
 			continue
 		}
@@ -175,9 +175,9 @@ func takeSample(now, before counters) (sample, error) {
 }
 
 func hostIdentity() (name, system string) {
-	b, _ := os.ReadFile(hostRoot() + "/etc/hostname")
+	b, _ := os.ReadFile(hostRoot + "/etc/hostname")
 	name = strings.TrimSpace(string(b))
-	b, _ = os.ReadFile(hostRoot() + "/etc/os-release")
+	b, _ = os.ReadFile(hostRoot + "/etc/os-release")
 	for line := range strings.Lines(string(b)) {
 		if v, ok := strings.CutPrefix(line, "PRETTY_NAME="); ok {
 			system = strings.Trim(strings.TrimSpace(v), `"'`)

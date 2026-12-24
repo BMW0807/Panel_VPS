@@ -1,17 +1,24 @@
-import { Activity, Box, LogOut, Package, SquareTerminal } from 'lucide-react'
+import { Activity, Box, Cog, Gamepad2, LogOut, Package, Server, SquareTerminal } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { session, useMetrics } from './api'
 import { Containers } from './Containers'
 import { Dashboard } from './Dashboard'
+import { Games } from './Games'
+import { JobProvider } from './Job'
 import { Login } from './Login'
 import { Packages } from './Packages'
+import { Services } from './Services'
+import { System } from './System'
 import { TerminalView } from './Term'
 
 const views = [
   { hash: '#zasoby', label: 'Zasoby', Icon: Activity },
   { hash: '#kontenery', label: 'Kontenery', Icon: Box },
+  { hash: '#gry', label: 'Gry', Icon: Gamepad2 },
+  { hash: '#uslugi', label: 'Usługi', Icon: Cog },
   { hash: '#pakiety', label: 'Pakiety', Icon: Package },
   { hash: '#terminal', label: 'Terminal', Icon: SquareTerminal },
+  { hash: '#serwer', label: 'Serwer', Icon: Server },
 ]
 
 const currentView = () => views.find((v) => v.hash === location.hash)?.hash ?? views[0].hash
@@ -33,7 +40,7 @@ function Shell() {
     <div className="flex h-full flex-col-reverse pt-[env(safe-area-inset-top)] md:flex-row">
       <nav
         aria-label="Główne menu"
-        className="flex shrink-0 border-t border-line pb-[env(safe-area-inset-bottom)] md:w-52 md:flex-col md:gap-1 md:border-t-0 md:border-r md:p-3"
+        className="flex shrink-0 overflow-x-auto border-t border-line pb-[env(safe-area-inset-bottom)] md:w-52 md:flex-col md:gap-1 md:border-t-0 md:border-r md:p-3"
       >
         <div className="mb-4 hidden items-center gap-2.5 px-2 pt-1 md:flex">
           <img src="/icon.svg" alt="" className="size-6" />
@@ -44,14 +51,14 @@ function Shell() {
             key={hash}
             href={hash}
             aria-current={view === hash ? 'page' : undefined}
-            className="flex flex-1 flex-col items-center gap-1 rounded-md py-2 text-xs text-muted hover:text-ink aria-[current]:text-ink md:flex-none md:flex-row md:gap-2.5 md:px-2 md:text-sm md:aria-[current]:bg-raised"
+            className="flex min-w-17 flex-1 flex-col items-center gap-1 rounded-md py-2 text-xs text-muted hover:text-ink aria-[current]:text-ink md:flex-none md:flex-row md:gap-2.5 md:px-2 md:text-sm md:aria-[current]:bg-raised"
           >
             <Icon size={18} aria-hidden /> {label}
           </a>
         ))}
         <button
           onClick={() => session.logout()}
-          className="flex flex-1 flex-col items-center gap-1 rounded-md py-2 text-xs text-muted hover:text-ink md:mt-auto md:flex-none md:flex-row md:gap-2.5 md:px-2 md:text-sm"
+          className="flex min-w-17 flex-1 flex-col items-center gap-1 rounded-md py-2 text-xs text-muted hover:text-ink md:mt-auto md:flex-none md:flex-row md:gap-2.5 md:px-2 md:text-sm"
         >
           <LogOut size={18} aria-hidden /> Wyloguj
         </button>
@@ -62,17 +69,22 @@ function Shell() {
             Utracono połączenie z serwerem. Łączę ponownie…
           </p>
         )}
-        <main className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
-          {view === '#zasoby' && <Dashboard samples={samples} />}
-          {view === '#kontenery' && <Containers />}
-          {view === '#pakiety' && <Packages />}
-          {/* Stays mounted, so changing views does not end the shell session */}
-          {terminalOpened && (
-            <div className="h-full" hidden={view !== '#terminal'}>
-              <TerminalView />
-            </div>
-          )}
-        </main>
+        <JobProvider>
+          <main className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
+            {view === '#zasoby' && <Dashboard samples={samples} />}
+            {view === '#kontenery' && <Containers />}
+            {view === '#gry' && <Games />}
+            {view === '#uslugi' && <Services />}
+            {view === '#pakiety' && <Packages />}
+            {view === '#serwer' && <System />}
+            {/* Stays mounted, so changing views does not end the shell session */}
+            {terminalOpened && (
+              <div className="h-full" hidden={view !== '#terminal'}>
+                <TerminalView />
+              </div>
+            )}
+          </main>
+        </JobProvider>
       </div>
     </div>
   )

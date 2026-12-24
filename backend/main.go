@@ -48,11 +48,24 @@ func routes(c config) http.Handler {
 	api.HandleFunc("DELETE /api/containers/{id}", removeContainer)
 	api.HandleFunc("GET /api/packages", listPackages)
 	api.HandleFunc("GET /api/packages/{name}/removal", previewRemoval)
-	api.HandleFunc("GET /api/packages/job", jobStatus)
-	api.HandleFunc("POST /api/packages/job", startJob)
+	api.HandleFunc("POST /api/packages/job", startPackageJob)
+	api.HandleFunc("GET /api/job", jobStatus)
+	api.HandleFunc("POST /api/containers", createContainer)
+	api.HandleFunc("POST /api/containers/{id}/backup", startBackup)
+	api.HandleFunc("GET /api/backups", listBackups)
+	api.HandleFunc("DELETE /api/backups/{file}", removeBackup)
+	api.HandleFunc("POST /api/backups/{file}/restore", startRestore)
+	api.HandleFunc("GET /api/services", listServices)
+	api.HandleFunc("POST /api/services/{unit}/{action}", serviceAction)
+	api.HandleFunc("GET /api/system", systemInfo)
+	api.HandleFunc("POST /api/system/update", startUpdate)
+	api.HandleFunc("POST /api/system/cleanup", cleanImages)
+	api.HandleFunc("POST /api/system/reboot", reboot)
 	api.HandleFunc("GET /ws/metrics", c.stream(streamMetrics))
 	api.HandleFunc("GET /ws/containers/{id}/logs", c.stream(streamContainerLogs))
-	api.HandleFunc("GET /ws/packages/job", c.stream(streamJob))
+	api.HandleFunc("GET /ws/job", c.stream(streamJob))
+	api.HandleFunc("GET /ws/containers/{id}/console", c.stream(streamConsole))
+	api.HandleFunc("GET /ws/services/{unit}/logs", c.stream(streamServiceLogs))
 	api.HandleFunc("GET /ws/terminal", c.stream(streamTerminal))
 
 	mux := http.NewServeMux()
@@ -88,6 +101,15 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(v)
+}
+
+// readJSON decodes a small request body, or answers with an error.
+func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(v) != nil {
+		fail(w, http.StatusBadRequest, "Nieprawidłowe żądanie.")
+		return false
+	}
+	return true
 }
 
 func fail(w http.ResponseWriter, status int, message string) {

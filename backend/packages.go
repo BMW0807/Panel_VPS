@@ -3,25 +3,13 @@ package main
 import (
 	"cmp"
 	"context"
-	"encoding/json"
-	"io"
 	"net/http"
-	"os"
-	"os/exec"
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
-	"time"
-
-	"github.com/coder/websocket"
 )
 
-const (
-	aptLog           = "/var/log/vps-panel-apt.log"
-	aptUnit          = "vps-panel-apt"
-	maxSearchResults = 200
-)
+const maxSearchResults = 200
 
 // Debian package names. The last character may not be "-", because
 // `apt-get install foo-` means "remove foo".
@@ -157,28 +145,6 @@ func previewRemoval(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, removed)
 }
 
-type aptJob struct {
-	Action  string `json:"action"`
-	Package string `json:"package"`
-	Running bool   `json:"running"`
-	Error   string `json:"error"`
-}
-
-// shortcut: job state lives in memory, so after a panel restart a still-running
-// apt is not shown; persist it if that ever matters (apt's own lock keeps it safe).
-var (
-	jobMu sync.Mutex
-	job   aptJob
-)
-
-func currentJob() aptJob {
-	jobMu.Lock()
-	defer jobMu.Unlock()
-	return job
-}
-
-func jobStatus(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, currentJob()) }
-
 func aptArgs(action, name string) ([]string, bool) {
 	base := []string{"DEBIAN_FRONTEND=noninteractive", "LC_ALL=C.UTF-8", "apt-get", "-y",
 		"-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"}
@@ -197,10 +163,9 @@ func aptArgs(action, name string) ([]string, bool) {
 	return nil, false
 }
 
-func startJob(w http.ResponseWriter, r *http.Request) {
+func startPackageJob(w http.ResponseWriter, r *http.Request) {
 	var in struct{ Action, Package string }
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in) != nil {
-		fail(w, http.StatusBadRequest, "Nieprawidłowe żądanie.")
+	if !readJSON(w, r, &in) {
 		return
 	}
 	args, ok := aptArgs(in.Action, in.Package)
@@ -214,72 +179,5 @@ func startJob(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "Nie ma takiego pakietu. Odśwież listę pakietów.")
 		return
 	}
-
-	jobMu.Lock()
-	defer jobMu.Unlock()
-	if job.Running {
-		fail(w, http.StatusConflict, "Inna operacja na pakietach jeszcze trwa.")
-		return
-	}
-	logFile, err := os.Create(hostRoot() + aptLog)
-	if err != nil {
-		fail(w, http.StatusInternalServerError, "Panel musi działać jako root, aby zarządzać pakietami: "+err.Error())
-		return
-	}
-	// The job is not tied to the request: killing dpkg halfway breaks the system.
-	cmd := aptCommand(args)
-	cmd.Stdout, cmd.Stderr = logFile, logFile
-	if err := cmd.Start(); err != nil {
-		logFile.Close()
-		fail(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	job = aptJob{Action: in.Action, Package: in.Package, Running: true}
-	go func() {
-		err := cmd.Wait()
-		logFile.Close()
-		jobMu.Lock()
-		defer jobMu.Unlock()
-		job.Running = false
-		if err != nil {
-			job.Error = err.Error()
-		}
-	}()
-	writeJSON(w, http.StatusAccepted, job)
-}
-
-// aptCommand runs apt in its own systemd unit where possible, so that upgrading
-// Docker (which restarts this container) does not kill apt halfway.
-func aptCommand(args []string) *exec.Cmd {
-	ctx := context.Background()
-	if _, err := os.Stat(hostRoot() + "/run/systemd/system"); err != nil {
-		return hostCommand(ctx, "env", args...)
-	}
-	return hostCommand(ctx, "systemd-run", append([]string{"--quiet", "--wait", "--collect",
-		"--unit=" + aptUnit, "-p", "StandardOutput=append:" + aptLog, "-p", "StandardError=inherit", "env"}, args...)...)
-}
-
-// streamJob replays the current job's log from the start and follows it to the end.
-func streamJob(ctx context.Context, conn *websocket.Conn, _ *http.Request) error {
-	ctx = conn.CloseRead(ctx)
-	f, err := os.Open(hostRoot() + aptLog)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	for {
-		// Read the state first: output written before the job ended is then never missed.
-		running := currentJob().Running
-		if _, err := io.Copy(wsWriter{ctx, conn}, f); err != nil {
-			return nil
-		}
-		if !running {
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-time.After(200 * time.Millisecond):
-		}
-	}
+	startJob(w, in.Action, in.Package, hostJob(args...))
 }

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -69,14 +70,14 @@ func TestEveryRouteNeedsValidToken(t *testing.T) {
 		"other sub": sign(jwt.SigningMethodHS256, c.jwtSecret, "eve", time.Hour),
 	}
 	for name, token := range bad {
-		for _, path := range []string{"/api/containers", "/api/packages", "/api/packages/job", "/ws/terminal", "/ws/metrics"} {
+		for _, path := range []string{"/api/containers", "/api/packages", "/api/job", "/api/system", "/api/backups", "/ws/terminal", "/ws/metrics"} {
 			if w := call(h, "GET", path, "", "Authorization", "Bearer "+token, "Sec-WebSocket-Protocol", "panel, "+token); w.Code != 401 {
 				t.Errorf("%s token on %s: got %d", name, path, w.Code)
 			}
 		}
 	}
 	good := sign(jwt.SigningMethodHS256, c.jwtSecret, "admin", time.Hour)
-	if w := call(h, "GET", "/api/packages/job", "", "Sec-WebSocket-Protocol", "panel, "+good); w.Code != 200 {
+	if w := call(h, "GET", "/api/job", "", "Sec-WebSocket-Protocol", "panel, "+good); w.Code != 200 {
 		t.Error("valid token rejected", w.Code)
 	}
 }
@@ -193,5 +194,48 @@ func TestLoginWaitIsBounded(t *testing.T) {
 	<-a.hashing
 	if w := call(login, "POST", "/api/login", `{"username":"admin","password":"correct horse"}`); w.Code != 200 {
 		t.Error("login failed with a free slot:", w.Code)
+	}
+}
+
+func TestParsePort(t *testing.T) {
+	got, err := parsePorts([]string{"8080:80", "127.0.0.1:19140-19141:19140-19141/udp"})
+	if err != nil || len(got) != 3 || got["80/tcp"][0] != (portBinding{"", "8080"}) || got["19141/udp"][0] != (portBinding{"127.0.0.1", "19141"}) {
+		t.Error(got, err)
+	}
+	for _, bad := range []string{"80", "a:b", "70000:80", "80:0", "10-12:10-11", "12-10:12-10", "80:80/sctp", "1.2.3.400:80:80"} {
+		if _, err := parsePorts([]string{bad}); err == nil {
+			t.Error("accepted", bad)
+		}
+	}
+}
+
+func TestInputPatterns(t *testing.T) {
+	for _, c := range []struct {
+		re   *regexp.Regexp
+		good []string
+		bad  []string
+	}{
+		{imageName, []string{"nginx", "itzg/minecraft-server:latest", "ghcr.io/a/b:1", "localhost:5000/x"}, []string{"", "-v", "a b", "a?x=1", "a&b", "../x"}},
+		{containerName, []string{"web", "my_app-1"}, []string{"", "a", "-x", "a/b", "a b"}},
+		{serviceUnit, []string{"ssh.service", "getty@tty1.service"}, []string{"ssh", "-x.service", "a b.service", "a/b.service", "x.service\n"}},
+		{backupFile, []string{"mc_20261224-181500.tar.gz"}, []string{"../mc_20261224-181500.tar.gz", "mc.tar.gz", "a/b_20261224-181500.tar.gz"}},
+	} {
+		for _, s := range c.good {
+			if !c.re.MatchString(s) {
+				t.Errorf("%v rejected %q", c.re, s)
+			}
+		}
+		for _, s := range c.bad {
+			if c.re.MatchString(s) {
+				t.Errorf("%v accepted %q", c.re, s)
+			}
+		}
+	}
+}
+
+func TestParseServices(t *testing.T) {
+	got := parseServices("ssh.service loaded active running OpenBSD Secure Shell server\nx.service not-found inactive dead x.service\n", "ssh.service enabled enabled\ncron.service disabled enabled\n")
+	if len(got) != 1 || got[0] != (service{"ssh.service", "OpenBSD Secure Shell server", "active", "running", "enabled"}) {
+		t.Errorf("%+v", got)
 	}
 }

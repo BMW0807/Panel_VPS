@@ -15,5 +15,6 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /vps-panel .
 FROM alpine:3.23
 COPY --from=backend /vps-panel /usr/local/bin/vps-panel
 COPY --from=frontend /src/dist /public
-ENV PUBLIC_DIR=/public
+ARG VERSION=dev
+ENV PUBLIC_DIR=/public VERSION=$VERSION
 ENTRYPOINT ["vps-panel"]

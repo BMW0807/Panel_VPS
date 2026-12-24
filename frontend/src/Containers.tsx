@@ -1,10 +1,12 @@
-import { Play, RotateCw, ScrollText, Square, Trash2 } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { Archive, Play, Plus, RotateCw, ScrollText, Square, SquareTerminal, Trash2 } from 'lucide-react'
+import { type ReactNode, useCallback, useEffect, useState } from 'react'
 import { bytes, request } from './api'
+import { useJobs } from './Job'
+import { NewContainer } from './NewContainer'
 import { StreamDialog } from './Term'
 import { Confirm, ErrorNote, PageTitle, type Question } from './ui'
 
-type Container = {
+export type Container = {
   id: string
   name: string
   image: string
@@ -12,16 +14,39 @@ type Container = {
   status: string
   ports: { private: number; public: number; type: string }[]
   self: boolean
+  game: string
 }
 type Usage = { cpu: number; memUsed: number; memLimit: number }
 
-export function Containers() {
+/** Port lists can hold whole ranges; show neighbours as one entry. */
+function portLabels(ports: Container['ports']) {
+  const groups: { from: Container['ports'][number]; to: Container['ports'][number] }[] = []
+  for (const p of [...ports].sort((a, b) => a.type.localeCompare(b.type) || a.private - b.private)) {
+    const last = groups.at(-1)
+    if (last && last.to.type === p.type && last.to.private + 1 === p.private && p.public === (p.public && last.to.public + 1)) last.to = p
+    else groups.push({ from: p, to: p })
+  }
+  const range = (a: number, b: number) => (a === b ? a : `${a}-${b}`)
+  return groups.map(({ from, to }) => `${from.public ? `${range(from.public, to.public)}:` : ''}${range(from.private, to.private)}/${from.type}`)
+}
+
+type ListProps = {
+  /** Which containers to show. */
+  filter: (c: Container) => boolean
+  empty: ReactNode
+  details?: (c: Container) => ReactNode
+  console?: (c: Container) => { rcon?: boolean; hint?: string } | undefined
+  backups?: boolean
+}
+
+export function ContainerList({ filter, empty, details, console, backups }: ListProps) {
+  const { busy: jobRunning, finished, start } = useJobs()
   const [list, setList] = useState<Container[]>()
   const [stats, setStats] = useState<Record<string, Usage>>({})
   const [busy, setBusy] = useState<string[]>([])
   const [loadError, setLoadError] = useState('')
   const [actionError, setActionError] = useState('')
-  const [logs, setLogs] = useState<Container>()
+  const [stream, setStream] = useState<{ title: string; path: string; interactive?: boolean; hint?: string }>()
   const [question, setQuestion] = useState<Question>()
 
   const refresh = useCallback(async () => {
@@ -49,7 +74,7 @@ export function Containers() {
       stopped = true
       clearTimeout(timer)
     }
-  }, [refresh])
+  }, [refresh, finished])
 
   const act = async (c: Container, path: string, method = 'POST') => {
     setBusy((b) => [...b, c.id])
@@ -63,22 +88,23 @@ export function Containers() {
     setBusy((b) => b.filter((id) => id !== c.id))
   }
 
+  const shown = list?.filter(filter)
   return (
     <>
-      <PageTitle title="Kontenery" />
       <div className="grid gap-3">
         {loadError && <ErrorNote>{loadError}</ErrorNote>}
         {actionError && <ErrorNote>{actionError}</ErrorNote>}
-        {!list && !loadError && <p className="text-muted">Wczytuję kontenery…</p>}
-        {list?.length === 0 && <p className="text-muted">Na serwerze nie ma kontenerów. Uruchom pierwszy w terminalu poleceniem docker run.</p>}
+        {!list && !loadError && <p className="text-muted">Wczytuję…</p>}
+        {shown?.length === 0 && <p className="text-muted">{empty}</p>}
       </div>
       <ul className="divide-y divide-line">
-        {list?.map((c) => {
+        {shown?.map((c) => {
           const running = c.state === 'running'
           const usage = running ? stats[c.id] : undefined
           const disabled = busy.includes(c.id)
+          const consoleOptions = console ? console(c) : {}
           return (
-            <li key={c.id} className="grid items-center gap-x-6 gap-y-3 py-3.5 lg:grid-cols-[minmax(0,1fr)_9rem_19rem]">
+            <li key={c.id} className="grid items-center gap-x-6 gap-y-3 py-3.5 xl:grid-cols-[minmax(0,1fr)_9rem_auto]">
               <div className="min-w-0">
                 <div className="flex items-center gap-2.5">
                   <span className={`size-2 shrink-0 rounded-full ${running ? 'bg-good' : 'bg-muted'}`} />
@@ -86,16 +112,21 @@ export function Containers() {
                   <span className="truncate text-muted">{c.status || c.state}</span>
                 </div>
                 <div className="mt-1 flex flex-wrap gap-x-4 pl-4.5 text-muted">
-                  <span className="max-w-full truncate" title={c.image}>{c.image}</span>
-                  {c.ports.map((p) => (
-                    <span key={`${p.public}:${p.private}/${p.type}`}>
-                      {p.public ? `${p.public}:` : ''}
-                      {p.private}/{p.type}
-                    </span>
-                  ))}
+                  {details ? (
+                    details(c)
+                  ) : (
+                    <>
+                      <span className="max-w-full truncate" title={c.image}>
+                        {c.image}
+                      </span>
+                      {portLabels(c.ports).map((p) => (
+                        <span key={p}>{p}</span>
+                      ))}
+                    </>
+                  )}
                 </div>
               </div>
-              <dl className="flex gap-6 pl-4.5 tabular-nums lg:pl-0">
+              <dl className="flex gap-6 pl-4.5 tabular-nums xl:pl-0">
                 {usage && (
                   <>
                     <div>
@@ -109,10 +140,41 @@ export function Containers() {
                   </>
                 )}
               </dl>
-              <div className="flex flex-wrap gap-2 pl-4.5 lg:justify-end lg:pl-0">
-                <button className="btn" onClick={() => setLogs(c)}>
+              <div className="flex flex-wrap gap-2 pl-4.5 xl:w-[32rem] xl:justify-end xl:pl-0">
+                <button className="btn" onClick={() => setStream({ title: `Logi: ${c.name}`, path: `/ws/containers/${c.id}/logs` })}>
                   <ScrollText size={15} /> Logi
                 </button>
+                {running && !c.self && consoleOptions && (
+                  <button
+                    className="btn"
+                    onClick={() =>
+                      setStream({
+                        title: `Konsola: ${c.name}`,
+                        path: `/ws/containers/${c.id}/console${consoleOptions.rcon ? '?rcon' : ''}`,
+                        interactive: true,
+                        hint: consoleOptions.hint,
+                      })
+                    }
+                  >
+                    <SquareTerminal size={15} /> Konsola
+                  </button>
+                )}
+                {backups && (
+                  <button
+                    className="btn"
+                    disabled={disabled || jobRunning}
+                    onClick={() =>
+                      setQuestion({
+                        title: `Zrobić kopię serwera ${c.name}?`,
+                        body: running ? 'Serwer zatrzyma się na czas kopiowania i sam uruchomi ponownie. Gracze zostaną rozłączeni.' : 'Kopia obejmie świat i ustawienia.',
+                        action: 'Zrób kopię',
+                        run: () => start(`/api/containers/${c.id}/backup`).catch((e) => setActionError(`${c.name}: ${e.message}`)),
+                      })
+                    }
+                  >
+                    <Archive size={15} /> Kopia
+                  </button>
+                )}
                 {c.self ? (
                   <span className="self-center text-muted">To ten panel</span>
                 ) : running ? (
@@ -134,8 +196,10 @@ export function Containers() {
                       disabled={disabled}
                       onClick={() =>
                         setQuestion({
-                          title: `Usunąć kontener ${c.name}?`,
-                          body: 'Dane zapisane wewnątrz kontenera przepadną. Wolumeny i obraz zostaną na serwerze.',
+                          title: `Usunąć ${c.name}?`,
+                          body: c.game
+                            ? 'Świat i ustawienia zostaną na serwerze. Gdy utworzysz tę samą grę pod tą samą nazwą, wrócą.'
+                            : 'Dane zapisane wewnątrz kontenera przepadną. Wolumeny i obraz zostaną na serwerze.',
                           action: 'Usuń',
                           run: () => act(c, '', 'DELETE'),
                         })
@@ -150,8 +214,24 @@ export function Containers() {
           )
         })}
       </ul>
-      {logs && <StreamDialog title={`Logi: ${logs.name}`} path={`/ws/containers/${logs.id}/logs`} onClose={() => setLogs(undefined)} />}
+      {stream && <StreamDialog {...stream} onClose={() => setStream(undefined)} />}
       {question && <Confirm question={question} onClose={() => setQuestion(undefined)} />}
+    </>
+  )
+}
+
+export function Containers() {
+  const { busy } = useJobs()
+  const [creating, setCreating] = useState(false)
+  return (
+    <>
+      <PageTitle title="Kontenery">
+        <button className="btn btn-primary" disabled={busy} onClick={() => setCreating(true)}>
+          <Plus size={15} /> Nowy kontener
+        </button>
+      </PageTitle>
+      <ContainerList filter={() => true} empty="Na serwerze nie ma kontenerów. Dodaj pierwszy przyciskiem Nowy kontener." />
+      {creating && <NewContainer onClose={() => setCreating(false)} />}
     </>
   )
 }

@@ -86,7 +86,7 @@ function Term({ path, interactive = false, onEnd }: Props) {
   )
 }
 
-export function StreamDialog({ title, path, onClose }: { title: string; path: string; onClose: () => void }) {
+export function StreamDialog({ title, path, interactive, hint, onClose }: { title: string; path: string; interactive?: boolean; hint?: string; onClose: () => void }) {
   return (
     <Dialog onClose={onClose} className="h-[82dvh] w-[min(64rem,94vw)] max-w-none p-4 open:flex open:flex-col">
       <div className="mb-3 flex items-center justify-between gap-3">
@@ -95,7 +95,8 @@ export function StreamDialog({ title, path, onClose }: { title: string; path: st
           <X size={16} />
         </button>
       </div>
-      <Term path={path} />
+      {hint && <p className="mb-3 text-muted">{hint}</p>}
+      <Term path={path} interactive={interactive} />
     </Dialog>
   )
 }

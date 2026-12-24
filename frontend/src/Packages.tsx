@@ -1,25 +1,14 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react'
 import { request } from './api'
-import { StreamDialog } from './Term'
+import { useJobs } from './Job'
 import { Confirm, ErrorNote, PageTitle, type Question } from './ui'
 
 type Package = { name: string; summary: string; installed: string; available: string }
-type Job = { action: string; package: string; running: boolean; error: string }
-
-const jobTitle: Record<string, string> = {
-  update: 'Odświeżanie listy pakietów',
-  'upgrade-all': 'Aktualizacja wszystkich pakietów',
-  install: 'Instalacja pakietu',
-  upgrade: 'Aktualizacja pakietu',
-  remove: 'Usuwanie pakietu',
-}
-
 export function Packages() {
   const [input, setInput] = useState('')
   const [query, setQuery] = useState('')
   const [list, setList] = useState<Package[]>()
-  const [job, setJob] = useState<Job>()
-  const [showLog, setShowLog] = useState(false)
+  const { busy, finished, start: startJob } = useJobs()
   const [error, setError] = useState('')
   const [question, setQuestion] = useState<Question>()
 
@@ -33,26 +22,12 @@ export function Packages() {
     }
   }, [query])
 
-  useEffect(() => void load(), [load])
-  useEffect(() => void request<Job>('/api/packages/job').then(setJob, () => {}), [])
-
-  // While a job runs, watch it even when the log window is closed.
-  useEffect(() => {
-    if (!job?.running) return
-    const timer = setInterval(async () => {
-      const now = await request<Job>('/api/packages/job').catch(() => undefined)
-      if (!now || now.running) return
-      setJob(now)
-      load()
-    }, 1500)
-    return () => clearInterval(timer)
-  }, [job, load])
+  useEffect(() => void load(), [load, finished])
 
   const start = async (action: string, name = '') => {
     setError('')
     try {
-      setJob(await request<Job>('/api/packages/job', 'POST', { action, package: name }))
-      setShowLog(true)
+      await startJob('/api/packages/job', { action, package: name })
     } catch (e) {
       setError((e as Error).message)
     }
@@ -87,7 +62,6 @@ export function Packages() {
   }
 
   const upgradable = list?.filter((p) => p.available).length ?? 0
-  const busy = job?.running ?? false
   return (
     <>
       <PageTitle title="Pakiety">
@@ -128,17 +102,6 @@ export function Packages() {
       </form>
       <div className="grid gap-3">
         {error && <ErrorNote>{error}</ErrorNote>}
-        {job?.action && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-surface px-3 py-2">
-            <span>
-              {jobTitle[job.action]} {job.package}:{' '}
-              {job.running ? 'w toku' : job.error ? <strong className="text-danger">nie powiodło się</strong> : 'zakończono'}
-            </span>
-            <button className="btn" onClick={() => setShowLog(true)}>
-              Pokaż log
-            </button>
-          </div>
-        )}
         {!error && (
           <p className="text-muted">
             {!list
@@ -183,7 +146,6 @@ export function Packages() {
           </li>
         ))}
       </ul>
-      {showLog && job && <StreamDialog title={`${jobTitle[job.action]} ${job.package}`} path="/ws/packages/job" onClose={() => setShowLog(false)} />}
       {question && <Confirm question={question} onClose={() => setQuestion(undefined)} />}
     </>
   )

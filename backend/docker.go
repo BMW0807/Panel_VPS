@@ -31,11 +31,18 @@ type dockerError struct {
 
 func (e dockerError) Error() string { return e.message }
 
-// dockerDo calls the Docker Engine API; the caller closes the body.
+// dockerDo calls the Docker Engine API; the caller closes the response body.
 func dockerDo(ctx context.Context, method, path string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, method, "http://docker"+path, nil)
+	return dockerSend(ctx, method, path, "", nil)
+}
+
+func dockerSend(ctx context.Context, method, path, contentType string, body io.Reader) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, "http://docker"+path, body)
 	if err != nil {
 		return nil, err
+	}
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
 	}
 	res, err := docker.Do(req)
 	if err != nil {
@@ -77,6 +84,7 @@ type container struct {
 	Status string `json:"status"`
 	Ports  []port `json:"ports"`
 	Self   bool   `json:"self"`
+	Game   string `json:"game"`
 }
 
 type port struct {
@@ -100,7 +108,7 @@ func fetchContainers(ctx context.Context, query string) ([]container, error) {
 	}
 	list := []container{}
 	for _, c := range raw {
-		out := container{ID: c.ID, Image: c.Image, State: c.State, Status: c.Status, Ports: []port{}, Self: c.Labels["vps-panel"] != ""}
+		out := container{ID: c.ID, Image: c.Image, State: c.State, Status: c.Status, Ports: []port{}, Self: c.Labels["vps-panel"] != "", Game: c.Labels[gameLabel]}
 		if len(c.Names) > 0 {
 			out.Name = strings.TrimPrefix(c.Names[0], "/")
 		}

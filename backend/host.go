@@ -11,18 +11,14 @@ import (
 var inContainer = os.Getenv("HOST_NSENTER") == "true"
 
 // hostRoot is where the host's filesystem is visible to this process.
-func hostRoot() string {
-	if inContainer {
-		return "/proc/1/root"
-	}
-	return ""
-}
+var hostRoot = map[bool]string{true: "/proc/1/root"}[inContainer]
 
 // hostCommand runs a program on the host. Arguments are passed as an argv
-// array, never through a shell, so they cannot inject commands.
+// array, never through a shell, so they cannot inject commands. The PID namespace
+// is already shared (`pid: host`); entering it would fork and leave orphans behind.
 func hostCommand(ctx context.Context, name string, args ...string) *exec.Cmd {
 	if inContainer {
-		args = append([]string{"-t", "1", "-m", "-u", "-i", "-n", "-p", "--", name}, args...)
+		args = append([]string{"-t", "1", "-m", "-u", "-i", "-n", "--", name}, args...)
 		name = "nsenter"
 	}
 	return exec.CommandContext(ctx, name, args...)

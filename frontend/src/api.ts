@@ -79,7 +79,7 @@ export function useMetrics() {
         if (stopped) return
         setOnline(false)
         // Browsers hide why a socket was refused; this call logs out on 401.
-        request('/api/packages/job').catch(() => {})
+        request('/api/job').catch(() => {})
         retry = window.setTimeout(connect, 3000)
       }
     }
