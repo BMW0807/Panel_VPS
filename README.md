@@ -179,6 +179,7 @@ W zakładce **Gry** wybierz grę, ustaw ją i kliknij **Utwórz serwer**. Pierws
 
 - **Konsola** pokazuje grę na żywo i przyjmuje polecenia, np. `op TwojNick` w Minecrafcie. W Valheim i Palworld otwiera powłokę kontenera.
 - **Mody** instalują dodatki, patrz niżej.
+- **Aktualizacja gry:** gdy gra zgłasza inną wersję serwera, zrób kopię, zatrzymaj serwer, usuń go i utwórz pod tą samą nazwą. Panel pobierze najnowszą wersję, a świat zostanie.
 - **Kopia** zatrzymuje serwer na chwilę i zapisuje świat w `/var/backups/vps-panel`. **Przywróć** zastępuje nią obecny świat.
 - Usunięcie serwera nie kasuje świata. Wróci, gdy utworzysz tę samą grę pod tą samą nazwą. Aby skasować go na stałe, użyj w terminalu `docker volume ls` i `docker volume rm`.
 - Docker sam otwiera porty na serwerze i omija przy tym `ufw`.

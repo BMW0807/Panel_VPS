@@ -208,6 +208,11 @@ func containerAction(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "Nieprawidłowy kontener lub akcja.")
 		return
 	}
+	if action != "start" {
+		if d, err := findGameData(r.Context(), id); err == nil {
+			d.saveBeforeStop(r.Context())
+		}
+	}
 	dockerCommand(w, r, "POST", "/containers/"+id+"/"+action)
 }
 

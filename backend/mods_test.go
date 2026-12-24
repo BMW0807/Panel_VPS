@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -36,6 +37,7 @@ func gameServer(t *testing.T, game string, env []string, extra map[string]http.H
 	os.WriteFile(data+"/logs/latest.log", []byte("[12:00:00 INFO]: Starting minecraft server version 1.21.4\n"), 0o644)
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /{id}/command", gameCommand)
+	mux.HandleFunc("POST /{id}/{action}", containerAction)
 	mux.HandleFunc("GET /{id}/mods", listMods)
 	mux.HandleFunc("POST /{id}/mods", installMod)
 	mux.HandleFunc("PUT /{id}/mods/file", uploadMod)
@@ -233,5 +235,42 @@ func TestHostileVolumeFiles(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(data + "/target"); string(b) != "old" {
 		t.Error("wrote through a link")
+	}
+}
+
+func TestTerrariaSavesBeforeStop(t *testing.T) {
+	for game, want := range map[string]string{"terraria": "exit\r,stop,exit\r,restart", "factorio": "stop,restart"} {
+		t.Run(game, func(t *testing.T) {
+			events := make(chan string, 8)
+			docker := func(name string) http.HandlerFunc {
+				return func(w http.ResponseWriter, _ *http.Request) { events <- name; w.WriteHeader(204) }
+			}
+			h, _ := gameServer(t, game, nil, map[string]http.HandlerFunc{
+				"POST /containers/{id}/stop":    docker("stop"),
+				"POST /containers/{id}/restart": docker("restart"),
+				"POST /containers/{id}/attach": func(w http.ResponseWriter, r *http.Request) {
+					conn, buf, _ := http.NewResponseController(w).Hijack()
+					defer conn.Close()
+					io.WriteString(conn, "HTTP/1.1 101 UPGRADED\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n")
+					line, _ := buf.ReadString('\r')
+					events <- line
+				},
+			})
+			got := []string{}
+			for _, action := range []string{"stop", "restart"} {
+				if w := call(h, "POST", "/"+testID+"/"+action, ""); w.Code != 204 {
+					t.Fatal(w.Code, w.Body)
+				}
+				for range strings.Count(want, ",")/2 + 1 {
+					got = append(got, <-events)
+				}
+			}
+			slices.Sort(got) // the fake may record the line just after the stop
+			expected := strings.Split(want, ",")
+			slices.Sort(expected)
+			if !slices.Equal(got, expected) {
+				t.Errorf("%q", got)
+			}
+		})
 	}
 }

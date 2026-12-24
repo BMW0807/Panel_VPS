@@ -105,7 +105,8 @@ export const games: Game[] = [
     id: 'terraria',
     name: 'Terraria',
     needs: 'od 1 GB RAM',
-    image: 'ryshe/terraria',
+    // Not `latest`: that is TShock, which lags months behind the game, and versions must match.
+    image: 'ryshe/terraria:vanilla-latest',
     data: '/root/.local/share/Terraria/Worlds',
     port: 7777,
     ports: (p) => [`${p}:7777`],

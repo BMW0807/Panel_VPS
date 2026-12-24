@@ -77,6 +77,7 @@ func (d gameData) whileStopped(log io.Writer, fn func(context.Context) error) er
 	ctx := context.Background()
 	if d.running {
 		fmt.Fprintln(log, "Zatrzymuję serwer, żeby zapisał świat…")
+		d.saveBeforeStop(ctx)
 		if err := dockerPost(ctx, "/containers/"+d.id+"/stop"); err != nil {
 			return err
 		}

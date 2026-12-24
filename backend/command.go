@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -63,4 +64,16 @@ func typeLine(ctx context.Context, id, line string) error {
 	}
 	_, err = io.WriteString(stdin, line+"\r") // what the Enter key sends
 	return err
+}
+
+// saveBeforeStop tells Terraria to save and quit. Its image does not pass
+// Docker's stop signal on, so a plain stop would kill it and lose progress.
+// The stop must follow at once, or the restart policy brings the server back.
+func (d gameData) saveBeforeStop(ctx context.Context) {
+	if d.game != "terraria" || !d.running {
+		return
+	}
+	if err := typeLine(ctx, d.id, "exit"); err != nil {
+		log.Printf("terraria %s: nie udało się zapisać świata przed zatrzymaniem: %v", d.name, err)
+	}
 }
