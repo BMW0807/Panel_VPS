@@ -401,6 +401,10 @@ func searchMods(w http.ResponseWriter, r *http.Request) {
 		facets += "," + jsonList("categories:"+category)
 	}
 	facets += "]"
+	query := url.Values{"query": {r.URL.Query().Get("q")}, "facets": {facets}, "limit": {"20"}}
+	if query.Get("query") == "" {
+		query.Set("index", "downloads") // just browsing: most popular first
+	}
 	var found struct {
 		Hits []struct {
 			ID          string `json:"project_id"`
@@ -410,7 +414,7 @@ func searchMods(w http.ResponseWriter, r *http.Request) {
 			Downloads   int64  `json:"downloads"`
 		} `json:"hits"`
 	}
-	if err := modrinthJSON(r.Context(), "/search", url.Values{"query": {r.URL.Query().Get("q")}, "facets": {facets}, "limit": {"20"}}, &found); err != nil {
+	if err := modrinthJSON(r.Context(), "/search", query, &found); err != nil {
 		fail(w, http.StatusBadGateway, err.Error())
 		return
 	}
