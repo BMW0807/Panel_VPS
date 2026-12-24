@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"io"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -100,6 +102,14 @@ func TestClientIP(t *testing.T) {
 	if got := clientIP(r); got != "9.9.9.9" {
 		t.Error("proxy header ignored:", got)
 	}
+	r.Header.Add("X-Forwarded-For", "8.8.8.8") // HAProxy adds a separate line
+	if got := clientIP(r); got != "8.8.8.8" {
+		t.Error("forged first header line trusted:", got)
+	}
+	r.RemoteAddr = "[2001:db8:1:2:aaaa::1]:1"
+	if got := clientIP(r); got != "2001:db8:1:2::" {
+		t.Error("IPv6 not grouped by /64:", got)
+	}
 }
 
 func TestPackageName(t *testing.T) {
@@ -143,5 +153,29 @@ func TestDemux(t *testing.T) {
 func TestTruncateKeepsUTF8(t *testing.T) {
 	if got := truncate("aż", 2); got != "a" {
 		t.Errorf("%q", got)
+	}
+}
+
+func TestSocketClosesWhenTokenExpires(t *testing.T) {
+	h, c := testServer(t)
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	token, _ := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{Subject: "admin",
+		ExpiresAt: jwt.NewNumericDate(time.Now().Add(4 * time.Second))}).SignedString(c.jwtSecret)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	conn, _, err := websocket.Dial(ctx, srv.URL+"/ws/metrics", &websocket.DialOptions{Subprotocols: []string{"panel", token}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	if _, _, err := conn.Read(ctx); err != nil {
+		t.Fatal("no metrics before expiry:", err)
+	}
+	for err == nil {
+		_, _, err = conn.Read(ctx)
+	}
+	if ctx.Err() != nil {
+		t.Error("socket outlived its token")
 	}
 }

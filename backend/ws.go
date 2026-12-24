@@ -19,7 +19,9 @@ func (c config) stream(fn func(context.Context, *websocket.Conn, *http.Request) 
 			return
 		}
 		defer conn.CloseNow()
-		ctx, cancel := context.WithCancel(r.Context())
+		// An open socket must not outlive the login; without an expiry it closes at once.
+		expires, _ := r.Context().Value(expiryKey{}).(time.Time)
+		ctx, cancel := context.WithDeadline(r.Context(), expires)
 		defer cancel()
 		go func() {
 			for ctx.Err() == nil {

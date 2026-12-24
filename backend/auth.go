@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/json"
@@ -28,7 +29,10 @@ type auth struct {
 	mu       sync.Mutex
 	window   time.Time
 	attempts map[string]int
+	hashing  sync.Mutex
 }
+
+type expiryKey struct{}
 
 func newAuth(c config) *auth { return &auth{config: c} }
 
@@ -43,15 +47,23 @@ func (a *auth) allow(ip string) bool {
 	return a.attempts[ip] <= attemptsPerMin
 }
 
+// clientIP identifies the caller for rate limiting. IPv6 is cut to its /64,
+// because one customer usually gets the whole range.
 func clientIP(r *http.Request) string {
 	host, _, _ := net.SplitHostPort(r.RemoteAddr)
-	// Only a local reverse proxy is trusted; it appends the real client last.
-	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
-		if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
-			return strings.TrimSpace(fwd[strings.LastIndex(fwd, ",")+1:])
+	ip := net.ParseIP(host)
+	// Only a local reverse proxy is trusted. It adds the real client last, either
+	// to the existing header line or as a new one.
+	if fwd := r.Header.Values("X-Forwarded-For"); ip != nil && ip.IsLoopback() && len(fwd) > 0 {
+		last := fwd[len(fwd)-1]
+		if client := net.ParseIP(strings.TrimSpace(last[strings.LastIndex(last, ",")+1:])); client != nil {
+			ip = client
 		}
 	}
-	return host
+	if ip != nil && ip.To4() == nil {
+		ip = ip.Mask(net.CIDRMask(64, 128))
+	}
+	return ip.String()
 }
 
 func (a *auth) login(w http.ResponseWriter, r *http.Request) {
@@ -65,7 +77,10 @@ func (a *auth) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Both checks always run, so timing does not reveal a valid username.
+	// One hash at a time: caps CPU use and guessing speed across all addresses.
+	a.hashing.Lock()
 	passwordOK := bcrypt.CompareHashAndPassword([]byte(a.passwordHash), []byte(in.Password)) == nil
+	a.hashing.Unlock()
 	userOK := subtle.ConstantTimeCompare([]byte(in.Username), []byte(a.user)) == 1
 	if !passwordOK || !userOK {
 		fail(w, http.StatusUnauthorized, "Nieprawidłowy login lub hasło.")
@@ -94,14 +109,15 @@ func bearer(r *http.Request) string {
 
 func (a *auth) require(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, err := jwt.ParseWithClaims(bearer(r), &jwt.RegisteredClaims{},
+		claims := &jwt.RegisteredClaims{}
+		_, err := jwt.ParseWithClaims(bearer(r), claims,
 			func(*jwt.Token) (any, error) { return a.jwtSecret, nil },
 			jwt.WithValidMethods([]string{"HS256"}), jwt.WithExpirationRequired(), jwt.WithSubject(a.user))
 		if err != nil {
 			fail(w, http.StatusUnauthorized, "Sesja wygasła. Zaloguj się ponownie.")
 			return
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), expiryKey{}, claims.ExpiresAt.Time)))
 	})
 }
 
