@@ -26,7 +26,7 @@ export function NewContainer({ onClose }: { onClose: () => void }) {
       }
     >
       <Field label="Obraz">
-        <input className="field" name="image" required placeholder="nginx:alpine" autoCapitalize="none" autoFocus />
+        <input className="field" name="image" required placeholder="nginx:alpine" autoCapitalize="none" data-autofocus />
       </Field>
       <Field label="Nazwa">
         <input className="field" name="name" required minLength={2} placeholder="moja-strona" autoCapitalize="none" />

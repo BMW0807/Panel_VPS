@@ -16,12 +16,13 @@ export const session = {
 }
 
 export async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  const file = body instanceof Blob
   let res: Response
   try {
     res = await fetch(session.server + path, {
       method,
-      headers: { Authorization: `Bearer ${session.token}`, 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: { Authorization: `Bearer ${session.token}`, 'Content-Type': file ? 'application/octet-stream' : 'application/json' },
+      body: file || body === undefined ? (body as Blob | undefined) : JSON.stringify(body),
     })
   } catch {
     throw new Error('Brak połączenia z serwerem. Sprawdź adres i czy panel działa.')

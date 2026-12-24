@@ -162,7 +162,8 @@ export function Games() {
             <span className="select-all">{address(c)}</span>
           </>
         )}
-        console={(c) => gameOf(c) && { rcon: gameOf(c)!.rcon, hint: gameOf(c)!.hint }}
+        console={(c) => gameOf(c) && { commands: gameOf(c)!.commands, hint: gameOf(c)!.hint }}
+        mods={(c) => gameOf(c)?.mods ?? false}
         backups
       />
       <section className="mt-8">

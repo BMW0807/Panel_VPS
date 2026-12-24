@@ -1,0 +1,23 @@
+# Pakiet dla CachyOS i Arch Linux. W tym katalogu uruchom: makepkg -si
+pkgname=panel-vps
+pkgver=0.3.0
+pkgrel=1
+pkgdesc='Panel do zarządzania serwerem VPS'
+arch=(x86_64)
+url='https://github.com/BMW0807/Panel_VPS'
+license=(custom)
+depends=(webkit2gtk-4.1 gtk3)
+makedepends=(nodejs npm cargo)
+options=(!debug)
+
+# Builds from this checkout, so the package always matches the code next to it.
+build() {
+  cd "$startdir/../../frontend"
+  npm ci
+  npx tauri build --bundles deb
+}
+
+package() {
+  # The .deb step already lays out the binary, icons and menu entry.
+  cp -r "$startdir/../../frontend/src-tauri/target/release/bundle/deb/Panel VPS_${pkgver}_amd64/data/usr" "$pkgdir/"
+}

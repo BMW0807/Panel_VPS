@@ -99,6 +99,15 @@ Najpierw zainstaluj panel na serwerze. Przy logowaniu w aplikacji podaj adres pa
 
 Instalatory nie są podpisane, więc Windows i macOS ostrzegą przy pierwszym uruchomieniu.
 
+**CachyOS i Arch Linux, pakiet pacmana.** Buduje się z pobranego repozytorium i pojawia w menu aplikacji:
+
+```sh
+cd packaging/arch
+makepkg -si
+```
+
+Aktualizacja: `git pull` i ponownie `makepkg -si`. Usunięcie: `sudo pacman -R panel-vps`.
+
 **Linux, własna kompilacja.** Potrzebne są Node.js, Rust i [zależności Tauri](https://tauri.app/start/prerequisites/):
 
 ```sh
@@ -168,11 +177,25 @@ W zakładce **Gry** wybierz grę, ustaw ją i kliknij **Utwórz serwer**. Pierws
 | Factorio | od 2 GB | 34197 UDP |
 | Palworld | od 16 GB | 8211 UDP |
 
-- **Konsola** w Minecraft Java przyjmuje polecenia gry, np. `op TwojNick`. W pozostałych grach otwiera powłokę kontenera.
+- **Konsola** pokazuje grę na żywo i przyjmuje polecenia, np. `op TwojNick` w Minecrafcie. W Valheim i Palworld otwiera powłokę kontenera.
+- **Mody** instalują dodatki, patrz niżej.
 - **Kopia** zatrzymuje serwer na chwilę i zapisuje świat w `/var/backups/vps-panel`. **Przywróć** zastępuje nią obecny świat.
 - Usunięcie serwera nie kasuje świata. Wróci, gdy utworzysz tę samą grę pod tą samą nazwą. Aby skasować go na stałe, użyj w terminalu `docker volume ls` i `docker volume rm`.
 - Docker sam otwiera porty na serwerze i omija przy tym `ufw`.
 - Inną grę uruchomisz przez **Kontenery → Nowy kontener**, jeśli ma obraz Dockera.
+
+### Mody i wtyczki
+
+| Gra | Co zrobić |
+|---|---|
+| Minecraft Java | Utwórz serwer z rodzajem Paper (wtyczki) albo Fabric, Forge lub NeoForge (mody). Potem **Mody**, wyszukaj i **Zainstaluj**. Panel dobiera wersję i wymagane dodatki z [Modrinth](https://modrinth.com). Możesz też wgrać własny plik `.jar`. |
+| Factorio | **Mody → Wgraj plik**, archiwum `.zip` z [mods.factorio.com](https://mods.factorio.com) |
+| Valheim | Utwórz serwer z włączoną opcją **Mody (BepInEx)**, potem wgraj `.dll` lub `.zip` z [Thunderstore](https://thunderstore.io/c/valheim/) |
+
+- Po każdej zmianie zrestartuj serwer. Przed większą zrób **Kopię**.
+- Zmiana rodzaju istniejącego serwera: zrób kopię, zatrzymaj go i usuń, a potem utwórz pod tą samą nazwą z innym rodzajem. Świat zostanie.
+- Mody Fabric, Forge i NeoForge gracze zwykle muszą mieć także u siebie. Wtyczek Paper nie muszą.
+- Przy modach wpisz konkretną wersję gry zamiast `LATEST`, bo po aktualizacji Minecrafta mody mogą przestać działać.
 
 ## 7. Gdy coś nie działa
 
@@ -206,6 +229,8 @@ backend/            Go: REST, WebSockety, jeden plik na moduł
   docker.go         Docker Engine API przez socket
   create.go         tworzenie kontenerów
   backup.go         kopie zapasowe gier
+  mods.go           mody i wtyczki (Modrinth, wgrywanie)
+  command.go        polecenia do konsoli gry
   packages.go       apt
   services.go       usługi systemd
   system.go         aktualizacja panelu, obrazy, restart
@@ -224,6 +249,9 @@ frontend/src-tauri/ powłoka Tauri 2 dla komputera i Androida
 | POST | `/api/containers` | pobiera obraz, tworzy i uruchamia kontener |
 | DELETE | `/api/containers/{id}` | usuwa zatrzymany kontener |
 | POST | `/api/containers/{id}/backup` | kopia zapasowa serwera gry |
+| POST | `/api/containers/{id}/command` | polecenie do konsoli gry |
+| GET, POST | `/api/containers/{id}/mods`, `/mods/search` | lista, instalacja i wyszukiwanie modów |
+| PUT, DELETE | `/api/containers/{id}/mods/file` | wgranie i usunięcie pliku moda |
 | GET, DELETE | `/api/backups`, `/api/backups/{file}` | lista i usuwanie kopii |
 | POST | `/api/backups/{file}/restore` | przywraca kopię |
 | GET, POST | `/api/services`, `/api/services/{unit}/{action}` | usługi systemowe |

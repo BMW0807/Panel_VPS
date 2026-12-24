@@ -1,9 +1,10 @@
-import { Archive, Play, Plus, RotateCw, ScrollText, Square, SquareTerminal, Trash2 } from 'lucide-react'
+import { Archive, Play, Plus, Puzzle, RotateCw, ScrollText, Square, SquareTerminal, Trash2 } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
 import { bytes, request } from './api'
 import { useJobs } from './Job'
+import { ModsDialog } from './Mods'
 import { NewContainer } from './NewContainer'
-import { StreamDialog } from './Term'
+import { type Stream, StreamDialog } from './Term'
 import { Confirm, ErrorNote, PageTitle, type Question } from './ui'
 
 export type Container = {
@@ -35,18 +36,21 @@ type ListProps = {
   filter: (c: Container) => boolean
   empty: ReactNode
   details?: (c: Container) => ReactNode
-  console?: (c: Container) => { rcon?: boolean; hint?: string } | undefined
+  /** Game options: `commands` shows the log with a command line instead of a shell. */
+  console?: (c: Container) => { commands?: boolean; hint?: string } | undefined
+  mods?: (c: Container) => boolean
   backups?: boolean
 }
 
-export function ContainerList({ filter, empty, details, console, backups }: ListProps) {
+export function ContainerList({ filter, empty, details, console, mods, backups }: ListProps) {
   const { busy: jobRunning, finished, start } = useJobs()
   const [list, setList] = useState<Container[]>()
   const [stats, setStats] = useState<Record<string, Usage>>({})
   const [busy, setBusy] = useState<string[]>([])
   const [loadError, setLoadError] = useState('')
   const [actionError, setActionError] = useState('')
-  const [stream, setStream] = useState<{ title: string; path: string; interactive?: boolean; hint?: string }>()
+  const [stream, setStream] = useState<Stream>()
+  const [modsOf, setModsOf] = useState<Container>()
   const [question, setQuestion] = useState<Question>()
 
   const refresh = useCallback(async () => {
@@ -140,7 +144,7 @@ export function ContainerList({ filter, empty, details, console, backups }: List
                   </>
                 )}
               </dl>
-              <div className="flex flex-wrap gap-2 pl-4.5 xl:w-[32rem] xl:justify-end xl:pl-0">
+              <div className="flex flex-wrap gap-2 pl-4.5 xl:w-[38rem] xl:justify-end xl:pl-0">
                 <button className="btn" onClick={() => setStream({ title: `Logi: ${c.name}`, path: `/ws/containers/${c.id}/logs` })}>
                   <ScrollText size={15} /> Logi
                 </button>
@@ -150,13 +154,19 @@ export function ContainerList({ filter, empty, details, console, backups }: List
                     onClick={() =>
                       setStream({
                         title: `Konsola: ${c.name}`,
-                        path: `/ws/containers/${c.id}/console${consoleOptions.rcon ? '?rcon' : ''}`,
-                        interactive: true,
+                        path: `/ws/containers/${c.id}/${consoleOptions.commands ? 'logs' : 'console'}`,
+                        interactive: !consoleOptions.commands,
+                        commandPath: consoleOptions.commands ? `/api/containers/${c.id}/command` : undefined,
                         hint: consoleOptions.hint,
                       })
                     }
                   >
                     <SquareTerminal size={15} /> Konsola
+                  </button>
+                )}
+                {mods?.(c) && (
+                  <button className="btn" onClick={() => setModsOf(c)}>
+                    <Puzzle size={15} /> Mody
                   </button>
                 )}
                 {backups && (
@@ -214,6 +224,7 @@ export function ContainerList({ filter, empty, details, console, backups }: List
           )
         })}
       </ul>
+      {modsOf && <ModsDialog id={modsOf.id} name={modsOf.name} running={modsOf.state === 'running'} onClose={() => setModsOf(undefined)} />}
       {stream && <StreamDialog {...stream} onClose={() => setStream(undefined)} />}
       {question && <Confirm question={question} onClose={() => setQuestion(undefined)} />}
     </>

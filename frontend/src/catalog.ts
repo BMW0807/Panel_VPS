@@ -27,7 +27,9 @@ export type Game = {
   command?: string[]
   eula?: string
   stopTimeout: number
-  rcon?: boolean
+  /** The game reads commands from its own console. */
+  commands?: boolean
+  mods?: boolean
   hint?: string
 }
 
@@ -60,8 +62,9 @@ export const games: Game[] = [
     ],
     eula: minecraftEula,
     stopTimeout: 90,
-    rcon: true,
-    hint: 'Polecenia Minecrafta wpisuj bez ukośnika, np. op TwojNick, whitelist add Nick, say Cześć.',
+    commands: true,
+    mods: true,
+    hint: 'Polecenia wpisuj bez ukośnika, np. op TwojNick, whitelist add Nick, say Cześć.',
   },
   {
     id: 'minecraft-bedrock',
@@ -76,7 +79,8 @@ export const games: Game[] = [
     env: ['SERVER_UDP_PORTS=<public_ip>:19140-19155:19140-19155'],
     eula: minecraftEula,
     stopTimeout: 60,
-    hint: 'Polecenia gry poprzedź słowem send-command, np. send-command say Cześć.',
+    commands: true,
+    hint: 'Polecenia wpisuj bez ukośnika, np. say Cześć.',
   },
   {
     id: 'valheim',
@@ -91,8 +95,11 @@ export const games: Game[] = [
       { env: 'WORLD_NAME', label: 'Nazwa świata', default: 'Midgard' },
       { env: 'SERVER_PASS', label: 'Hasło dla graczy', type: 'password', minLength: 5, required: true, hint: 'Co najmniej 5 znaków, inne niż nazwa serwera.' },
       { env: 'SERVER_PUBLIC', label: 'Widoczny na publicznej liście', default: 'false', options: { false: 'Nie', true: 'Tak' } },
+      { env: 'BEPINEX', label: 'Mody (BepInEx)', default: 'false', options: { false: 'Nie', true: 'Tak' }, hint: 'Włącz, jeśli chcesz wgrywać mody. Gracze zwykle muszą mieć te same.' },
     ],
     stopTimeout: 120,
+    mods: true,
+    hint: 'To powłoka kontenera. Valheim nie przyjmuje poleceń z konsoli serwera.',
   },
   {
     id: 'terraria',
@@ -107,6 +114,8 @@ export const games: Game[] = [
     // Creates a medium world on the first start only.
     command: ['-world', '/root/.local/share/Terraria/Worlds/world.wld', '-autocreate', '2'],
     stopTimeout: 60,
+    commands: true,
+    hint: 'Lista poleceń: help',
   },
   {
     id: 'factorio',
@@ -119,6 +128,9 @@ export const games: Game[] = [
     connect: '34197',
     fields: [],
     stopTimeout: 60,
+    commands: true,
+    mods: true,
+    hint: 'Polecenia zaczynają się od ukośnika, np. /players. Tekst bez ukośnika trafi na czat.',
   },
   {
     id: 'palworld',
@@ -135,5 +147,6 @@ export const games: Game[] = [
       { env: 'PLAYERS', label: 'Najwięcej graczy', type: 'number', default: '16' },
     ],
     stopTimeout: 60,
+    hint: 'To powłoka kontenera, nie konsola gry.',
   },
 ]

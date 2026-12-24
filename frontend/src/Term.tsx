@@ -2,9 +2,9 @@ import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
-import { openSocket } from './api'
-import { Dialog, PageTitle } from './ui'
+import { type FormEvent, useEffect, useRef, useState } from 'react'
+import { openSocket, request } from './api'
+import { Dialog, ErrorNote, PageTitle } from './ui'
 
 const keys = [
   ['Esc', '\x1b'],
@@ -86,7 +86,39 @@ function Term({ path, interactive = false, onEnd }: Props) {
   )
 }
 
-export function StreamDialog({ title, path, interactive, hint, onClose }: { title: string; path: string; interactive?: boolean; hint?: string; onClose: () => void }) {
+/** A line of input for a program that is shown as a log. */
+function CommandLine({ path }: { path: string }) {
+  const [error, setError] = useState('')
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    const form = e.currentTarget
+    const command = String(new FormData(form).get('command')).trim()
+    if (!command) return
+    form.reset()
+    setError('')
+    await request(path, 'POST', { command }).catch((e) => setError(e.message))
+  }
+  return (
+    <form onSubmit={submit} className="mt-3 grid gap-2">
+      {error && <ErrorNote>{error}</ErrorNote>}
+      <div className="flex gap-2">
+        <input className="field" name="command" placeholder="Polecenie gry" aria-label="Polecenie gry" autoComplete="off" autoCapitalize="none" data-autofocus />
+        <button className="btn btn-primary min-h-10">Wyślij</button>
+      </div>
+    </form>
+  )
+}
+
+export type Stream = {
+  title: string
+  path: string
+  interactive?: boolean
+  hint?: string
+  /** Where to send commands typed below the log. */
+  commandPath?: string
+}
+
+export function StreamDialog({ title, path, interactive, hint, commandPath, onClose }: Stream & { onClose: () => void }) {
   return (
     <Dialog onClose={onClose} className="h-[82dvh] w-[min(64rem,94vw)] max-w-none p-4 open:flex open:flex-col">
       <div className="mb-3 flex items-center justify-between gap-3">
@@ -97,6 +129,7 @@ export function StreamDialog({ title, path, interactive, hint, onClose }: { titl
       </div>
       {hint && <p className="mb-3 text-muted">{hint}</p>}
       <Term path={path} interactive={interactive} />
+      {commandPath && <CommandLine path={commandPath} />}
     </Dialog>
   )
 }

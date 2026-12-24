@@ -2,7 +2,11 @@ import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'rea
 
 export function Dialog({ onClose, className = '', children }: { onClose: () => void; className?: string; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => ref.current?.showModal(), [])
+  useEffect(() => {
+    ref.current?.showModal()
+    // showModal focuses the first button, usually Close, and undoes React's autoFocus.
+    ref.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus()
+  }, [])
   return (
     <dialog ref={ref} onClose={onClose} className={`m-auto rounded-xl border border-line bg-surface text-ink ${className}`}>
       {children}

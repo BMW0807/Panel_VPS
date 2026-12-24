@@ -20,14 +20,11 @@ func streamTerminal(ctx context.Context, conn *websocket.Conn, _ *http.Request) 
 	return runPTY(ctx, conn, env("SHELL", "/bin/bash"), "-l")
 }
 
-// streamConsole opens a shell in a container, or the Minecraft command console.
+// streamConsole opens a shell in a container.
 func streamConsole(ctx context.Context, conn *websocket.Conn, r *http.Request) error {
 	id := r.PathValue("id")
 	if !containerID.MatchString(id) {
 		return errors.New("nieprawidłowy kontener")
-	}
-	if r.URL.Query().Has("rcon") {
-		return runPTY(ctx, conn, "docker", "exec", "-it", id, "rcon-cli")
 	}
 	return runPTY(ctx, conn, "docker", "exec", "-it", id, "sh", "-c", "command -v bash >/dev/null && exec bash; exec sh")
 }

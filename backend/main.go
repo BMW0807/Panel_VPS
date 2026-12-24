@@ -52,6 +52,12 @@ func routes(c config) http.Handler {
 	api.HandleFunc("GET /api/job", jobStatus)
 	api.HandleFunc("POST /api/containers", createContainer)
 	api.HandleFunc("POST /api/containers/{id}/backup", startBackup)
+	api.HandleFunc("POST /api/containers/{id}/command", gameCommand)
+	api.HandleFunc("GET /api/containers/{id}/mods", listMods)
+	api.HandleFunc("POST /api/containers/{id}/mods", installMod)
+	api.HandleFunc("GET /api/containers/{id}/mods/search", searchMods)
+	api.HandleFunc("PUT /api/containers/{id}/mods/file", uploadMod)
+	api.HandleFunc("DELETE /api/containers/{id}/mods/file/{name}", removeMod)
 	api.HandleFunc("GET /api/backups", listBackups)
 	api.HandleFunc("DELETE /api/backups/{file}", removeBackup)
 	api.HandleFunc("POST /api/backups/{file}/restore", startRestore)
@@ -87,7 +93,7 @@ func (c config) headers(next http.Handler) http.Handler {
 		if origin := r.Header.Get("Origin"); origin != "" && slices.Contains(c.origins, origin) {
 			h.Set("Access-Control-Allow-Origin", origin)
 			h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
-			h.Set("Access-Control-Allow-Methods", "GET, POST, DELETE")
+			h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE")
 		}
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)

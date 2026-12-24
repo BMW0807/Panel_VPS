@@ -25,6 +25,8 @@ var backupFile = regexp.MustCompile(`^([a-zA-Z0-9][a-zA-Z0-9_.-]{1,62})_\d{8}-\d
 type gameData struct {
 	id, name    string
 	running     bool
+	game        string
+	env         map[string]string
 	destination string // path inside the container
 	source      string // the volume's directory on the host
 }
@@ -34,13 +36,21 @@ func findGameData(ctx context.Context, idOrName string) (gameData, error) {
 	var info struct {
 		ID, Name string
 		State    struct{ Running bool }
-		Config   struct{ Labels map[string]string }
-		Mounts   []struct{ Type, Source, Destination string }
+		Config   struct {
+			Labels map[string]string
+			Env    []string
+		}
+		Mounts []struct{ Type, Source, Destination string }
 	}
 	if err := dockerGet(ctx, "/containers/"+idOrName+"/json", &info); err != nil {
 		return gameData{}, err
 	}
-	d := gameData{id: info.ID, name: strings.TrimPrefix(info.Name, "/"), running: info.State.Running}
+	d := gameData{id: info.ID, name: strings.TrimPrefix(info.Name, "/"), running: info.State.Running,
+		game: info.Config.Labels[gameLabel], env: map[string]string{}}
+	for _, e := range info.Config.Env {
+		key, value, _ := strings.Cut(e, "=")
+		d.env[key] = value
+	}
 	volumes := 0
 	for _, m := range info.Mounts {
 		if m.Type == "volume" && !anonymousVolume(m.Source) {
@@ -49,8 +59,8 @@ func findGameData(ctx context.Context, idOrName string) (gameData, error) {
 		}
 	}
 	// Restoring empties this directory on the host, so accept nothing but a volume's own.
-	if info.Config.Labels[gameLabel] == "" || volumes != 1 || !filepath.IsAbs(d.source) || path.Base(d.source) != "_data" {
-		return d, errors.New("kopie zapasowe działają tylko dla serwerów z zakładki Gry")
+	if d.game == "" || volumes != 1 || !filepath.IsAbs(d.source) || path.Base(d.source) != "_data" {
+		return d, errors.New("to działa tylko dla serwerów z zakładki Gry")
 	}
 	return d, nil
 }

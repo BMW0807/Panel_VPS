@@ -5,3 +5,5 @@ dist/
 /backend/vps-panel
 /release/
 *.keystore
+/packaging/arch/*
+!/packaging/arch/PKGBUILD
