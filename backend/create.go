@@ -134,6 +134,10 @@ func runContainer(log io.Writer, spec containerSpec, ports map[string][]portBind
 			"RestartPolicy": map[string]string{"Name": "unless-stopped"},
 		},
 	}
+	if spec.Game != "" {
+		// The panel handles files from the game's volume: no device nodes there.
+		config["HostConfig"].(map[string]any)["CapDrop"] = []string{"MKNOD"}
+	}
 	if len(spec.Command) > 0 {
 		config["Cmd"] = spec.Command
 	}

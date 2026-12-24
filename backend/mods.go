@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"cmp"
 	"context"
+	"crypto/rand"
 	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
@@ -20,14 +21,11 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 )
 
 const maxModSize = 1 << 30
-
-var modMu sync.Mutex
 
 // modSupport says where a game server keeps its mods and what it can load.
 type modSupport struct {
@@ -145,7 +143,7 @@ var startingVersion = regexp.MustCompile(`(?i)starting minecraft server version 
 // minecraftVersion reads the version from the last start's log: the VERSION
 // setting is often just LATEST.
 func minecraftVersion(root *os.Root) string {
-	f, err := root.Open("logs/latest.log")
+	f, err := openRegular(root, "logs/latest.log")
 	if err != nil {
 		return ""
 	}
@@ -197,14 +195,12 @@ func removeMod(w http.ResponseWriter, r *http.Request) {
 
 // saveMod writes a mod under a temporary name first, so the game never loads half a file.
 func saveMod(root *os.Root, support modSupport, name string, content io.Reader) error {
-	modMu.Lock() // the temporary name is shared
-	defer modMu.Unlock()
 	if err := makeDirs(root, support.Folder); err != nil {
 		return err
 	}
-	temporary := path.Join(support.Folder, ".vps-panel-upload")
+	temporary := path.Join(support.Folder, ".vps-panel-"+rand.Text())
 	defer root.Remove(temporary)
-	if err := writeOwned(root, temporary, content); err != nil {
+	if _, err := writeOwned(root, temporary, content); err != nil {
 		return err
 	}
 	if support.unzip && strings.EqualFold(path.Ext(name), ".zip") {
@@ -213,8 +209,8 @@ func saveMod(root *os.Root, support modSupport, name string, content io.Reader) 
 	return root.Rename(temporary, path.Join(support.Folder, name))
 }
 
-func unzipMod(root *os.Root, archive, target string) error {
-	f, err := root.Open(archive)
+func unzipMod(root *os.Root, archive, target string) (err error) {
+	f, err := openRegular(root, archive)
 	if err != nil {
 		return err
 	}
@@ -230,6 +226,11 @@ func unzipMod(root *os.Root, archive, target string) error {
 	if err := root.RemoveAll(target); err != nil { // files of an older version
 		return err
 	}
+	defer func() {
+		if err != nil {
+			root.RemoveAll(target) // never leave half a mod
+		}
+	}()
 	left := int64(maxModSize)
 	for _, entry := range z.File {
 		name := strings.ReplaceAll(entry.Name, "\\", "/") // some Windows tools write these
@@ -243,9 +244,6 @@ func unzipMod(root *os.Root, archive, target string) error {
 			}
 			continue
 		}
-		if left -= int64(entry.UncompressedSize64); left < 0 {
-			return errors.New("archiwum jest za duże")
-		}
 		if err := makeDirs(root, path.Dir(full)); err != nil {
 			return err
 		}
@@ -253,10 +251,14 @@ func unzipMod(root *os.Root, archive, target string) error {
 		if err != nil {
 			return err
 		}
-		err = writeOwned(root, full, content)
+		// Count real bytes: the sizes an archive declares can lie.
+		written, err := writeOwned(root, full, io.LimitReader(content, left+1))
 		content.Close()
 		if err != nil {
 			return err
+		}
+		if left -= written; left < 0 {
+			return errors.New("archiwum jest za duże")
 		}
 	}
 	return nil
@@ -269,7 +271,7 @@ func own(root *os.Root, name string) error {
 		return err
 	}
 	owner := info.Sys().(*syscall.Stat_t)
-	return root.Chown(name, int(owner.Uid), int(owner.Gid))
+	return root.Lchown(name, int(owner.Uid), int(owner.Gid))
 }
 
 func makeDirs(root *os.Root, dir string) error {
@@ -288,13 +290,39 @@ func makeDirs(root *os.Root, dir string) error {
 	return nil
 }
 
-func writeOwned(root *os.Root, name string, content io.Reader) error {
-	f, err := root.OpenFile(name, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
-	if err != nil {
-		return err
+// writeOwned always creates a new file. The game controls this directory, so an
+// existing entry could be a device, a pipe or a link: it is removed, never opened.
+func writeOwned(root *os.Root, name string, content io.Reader) (int64, error) {
+	if err := root.RemoveAll(name); err != nil {
+		return 0, err
 	}
-	_, err = io.Copy(f, content)
-	return errors.Join(err, f.Close(), own(root, name))
+	f, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil {
+		return 0, err
+	}
+	n, err := io.Copy(f, content)
+	return n, errors.Join(err, f.Close(), own(root, name))
+}
+
+// openRegular opens a file for reading but refuses devices and pipes, which
+// could reach the host's hardware or block forever.
+func openRegular(root *os.Root, name string) (*os.File, error) {
+	notRegular := errors.New(name + " nie jest zwykłym plikiem")
+	if info, err := root.Lstat(name); err != nil {
+		return nil, err
+	} else if !info.Mode().IsRegular() {
+		return nil, notRegular
+	}
+	// Checked again after opening, in case it was swapped in between.
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		f.Close()
+		return nil, notRegular
+	}
+	return f, nil
 }
 
 // Modrinth: a public catalogue of Minecraft mods and plugins, no key needed.

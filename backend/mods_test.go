@@ -11,7 +11,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 const testID = "0123456789ab"
@@ -165,6 +167,12 @@ func TestModsStayInsideVolume(t *testing.T) {
 	if code := put("Bad.zip", archive("../../../../../etc/keep.dll")); code != 500 {
 		t.Error("zip slip accepted", code)
 	}
+	if code := put("Half.zip", archive("ok.dll", "../x")); code != 500 {
+		t.Error(code)
+	}
+	if _, err := os.Stat(data + "/bepinex/plugins/Half"); err == nil {
+		t.Error("half-unpacked mod left behind")
+	}
 	for _, name := range []string{"x.sh", "..%2Fx.dll", ".x.dll", "x%00.dll", ""} {
 		if code := put(name, "x"); code != 400 {
 			t.Errorf("accepted %q: %d", name, code)
@@ -186,5 +194,44 @@ func TestVanillaHasNoMods(t *testing.T) {
 	h, _ := gameServer(t, "minecraft-java", []string{"TYPE=VANILLA"}, nil)
 	if w := call(h, "PUT", "/"+testID+"/mods/file?name=a.jar", "x"); w.Code != 409 {
 		t.Error(w.Code)
+	}
+}
+
+func TestHostileVolumeFiles(t *testing.T) {
+	h, data := gameServer(t, "minecraft-java", []string{"TYPE=PAPER"}, nil)
+	os.Remove(data + "/logs/latest.log")
+	os.MkdirAll(data+"/plugins", 0o755)
+	for _, pipe := range []string{"/logs/latest.log", "/plugins/a.jar"} {
+		if err := syscall.Mkfifo(data+pipe, 0o666); err != nil {
+			t.Fatal(err)
+		}
+	}
+	done := make(chan struct{})
+	go func() { // a pipe with no other end blocks whoever opens it
+		defer close(done)
+		if w := call(h, "GET", "/"+testID+"/mods", ""); w.Code != 200 {
+			t.Error(w.Code)
+		}
+		if w := call(h, "PUT", "/"+testID+"/mods/file?name=a.jar", "jar"); w.Code != 204 {
+			t.Error(w.Code, w.Body)
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("blocked on a pipe")
+	}
+	if b, _ := os.ReadFile(data + "/plugins/a.jar"); string(b) != "jar" {
+		t.Errorf("%q", b)
+	}
+	root, _ := os.OpenRoot(data)
+	defer root.Close()
+	os.WriteFile(data+"/target", []byte("old"), 0o644)
+	os.Symlink("target", data+"/link")
+	if _, err := writeOwned(root, "link", strings.NewReader("new")); err != nil {
+		t.Error(err)
+	}
+	if b, _ := os.ReadFile(data + "/target"); string(b) != "old" {
+		t.Error("wrote through a link")
 	}
 }
