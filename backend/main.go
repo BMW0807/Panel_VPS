@@ -1,0 +1,111 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"os"
+	"slices"
+	"strings"
+	"time"
+)
+
+type config struct {
+	addr, user, passwordHash, publicDir string
+	jwtSecret                           []byte
+	origins                             []string
+}
+
+func env(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func loadConfig() (config, error) {
+	c := config{
+		addr:         env("ADDR", "127.0.0.1:8080"),
+		user:         env("ADMIN_USER", "admin"),
+		passwordHash: os.Getenv("ADMIN_PASSWORD_HASH"),
+		publicDir:    env("PUBLIC_DIR", "../frontend/dist"),
+		jwtSecret:    []byte(os.Getenv("JWT_SECRET")),
+		origins:      strings.FieldsFunc(os.Getenv("CORS_ORIGINS"), func(r rune) bool { return r == ',' || r == ' ' }),
+	}
+	if c.passwordHash == "" || len(c.jwtSecret) < 32 {
+		return c, errors.New("brak ADMIN_PASSWORD_HASH lub JWT_SECRET (min. 32 znaki) - wygeneruj plik .env poleceniem: vps-panel setup .env")
+	}
+	return c, nil
+}
+
+func routes(c config) http.Handler {
+	auth := newAuth(c)
+	api := http.NewServeMux()
+	api.HandleFunc("GET /api/containers", listContainers)
+	api.HandleFunc("GET /api/containers/stats", containerStats)
+	api.HandleFunc("POST /api/containers/{id}/{action}", containerAction)
+	api.HandleFunc("DELETE /api/containers/{id}", removeContainer)
+	api.HandleFunc("GET /api/packages", listPackages)
+	api.HandleFunc("GET /api/packages/{name}/removal", previewRemoval)
+	api.HandleFunc("GET /api/packages/job", jobStatus)
+	api.HandleFunc("POST /api/packages/job", startJob)
+	api.HandleFunc("GET /ws/metrics", c.stream(streamMetrics))
+	api.HandleFunc("GET /ws/containers/{id}/logs", c.stream(streamContainerLogs))
+	api.HandleFunc("GET /ws/packages/job", c.stream(streamJob))
+	api.HandleFunc("GET /ws/terminal", c.stream(streamTerminal))
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/login", auth.login)
+	mux.Handle("/api/", auth.require(api))
+	mux.Handle("/ws/", auth.require(api))
+	mux.Handle("/", http.FileServer(http.Dir(c.publicDir)))
+	return c.headers(mux)
+}
+
+// headers adds security headers and answers CORS preflights.
+func (c config) headers(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Add("Vary", "Origin")
+		if origin := r.Header.Get("Origin"); origin != "" && slices.Contains(c.origins, origin) {
+			h.Set("Access-Control-Allow-Origin", origin)
+			h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+			h.Set("Access-Control-Allow-Methods", "GET, POST, DELETE")
+		}
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(v)
+}
+
+func fail(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, map[string]string{"error": message})
+}
+
+func main() {
+	if len(os.Args) == 3 && os.Args[1] == "setup" {
+		if err := setup(os.Args[2]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	c, err := loadConfig()
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("panel nasłuchuje na %s", c.addr)
+	server := &http.Server{Addr: c.addr, Handler: routes(c), ReadHeaderTimeout: 10 * time.Second}
+	log.Fatal(server.ListenAndServe())
+}

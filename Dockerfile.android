@@ -1,0 +1,23 @@
+# Builds the Android app: see "Aplikacja na Androida" in README.md
+FROM ghcr.io/cirruslabs/android-sdk:36-ndk
+ENV NDK_HOME=/opt/android-sdk-linux/ndk/27.3.13750724 PATH=/root/.cargo/bin:$PATH
+RUN curl -fsSL https://deb.nodesource.com/setup_24.x | bash - && apt-get install -y nodejs
+RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal -t aarch64-linux-android
+WORKDIR /src
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+COPY frontend ./
+# `android init` generates a stock project; swap in our icons and activity
+RUN npx tauri android init --ci \
+  && cp -r src-tauri/icons/android/. src-tauri/gen/android/app/src/main/res/ \
+  && cp src-tauri/android/MainActivity.kt src-tauri/gen/android/app/src/main/java/com/vpspanel/app/
+RUN npx tauri android build --apk --target aarch64
+# Signing happens at run time, so the key never becomes part of the image.
+# The key file itself is the secret; its password only satisfies keytool.
+CMD ["sh", "-ec", "\
+  key=/release/android.keystore; \
+  [ -f $key ] || keytool -genkeypair -keystore $key -alias panel -storepass vps-panel -dname CN=vps-panel -keyalg RSA -keysize 4096 -validity 10000; \
+  tools=$ANDROID_HOME/build-tools/36.0.0; \
+  $tools/zipalign -f -p 4 $(find src-tauri/gen/android/app/build/outputs/apk -name '*-unsigned.apk') /tmp/a.apk; \
+  $tools/apksigner sign --ks $key --ks-pass pass:vps-panel --out /release/panel-vps.apk /tmp/a.apk; \
+  rm -f /release/panel-vps.apk.idsig; chown $(stat -c %u:%g /release) /release/panel-vps.apk $key"]

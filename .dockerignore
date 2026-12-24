@@ -1,0 +1,7 @@
+**/node_modules
+**/dist
+frontend/src-tauri/target
+frontend/src-tauri/gen
+.git
+.env
+.env.stary

@@ -1,0 +1,7 @@
+.env
+.env.stary
+node_modules/
+dist/
+/backend/vps-panel
+/release/
+*.keystore

@@ -1,0 +1,55 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Hanken Grotesk Variable', system-ui, sans-serif;
+  --color-canvas: #12161e;
+  --color-canvas-ink: #0a101b;
+  --color-surface: #1a1f29;
+  --color-raised: #232a36;
+  --color-line: #2c3443;
+  --color-ink: #e7eaf0;
+  --color-muted: #97a1b3;
+  --color-series-1: #338ced;
+  --color-series-2: #e76624;
+  --color-good: #0aac23;
+  --color-danger: #eb6263;
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-canvas text-ink font-sans text-sm antialiased;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-series-1);
+    outline-offset: 2px;
+  }
+  dialog::backdrop {
+    background: rgb(8 10 15 / 0.7);
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex min-h-8 items-center justify-center gap-1.5 rounded-md border border-line bg-raised px-3 font-medium whitespace-nowrap hover:border-muted disabled:opacity-50 pointer-coarse:min-h-11;
+  }
+  .btn-primary {
+    @apply border-transparent bg-series-1 text-canvas-ink hover:border-transparent hover:brightness-110;
+  }
+  .btn-danger {
+    @apply text-danger;
+  }
+  .field {
+    @apply min-h-10 w-full rounded-md border border-line bg-canvas px-3 placeholder:text-muted;
+  }
+}

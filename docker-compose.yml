@@ -1,0 +1,30 @@
+services:
+  panel:
+    build: .
+    image: vps-panel
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      HOST_NSENTER: "true"
+    # These three give the panel root on the host: it needs that to run apt and
+    # open a host shell. Treat the panel password like the root password.
+    privileged: true
+    pid: host
+    network_mode: host # real network counters; ADDR in .env sets the listen address
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    labels:
+      vps-panel: "true" # hides the stop and remove buttons for the panel itself
+
+  # Automatic HTTPS: set DOMAIN in .env, then `docker compose --profile https up -d`
+  caddy:
+    image: caddy:2-alpine
+    profiles: [https]
+    restart: unless-stopped
+    network_mode: host
+    command: caddy reverse-proxy --from ${DOMAIN:-localhost} --to 127.0.0.1:8080
+    volumes:
+      - caddy:/data
+
+volumes:
+  caddy:
