@@ -228,9 +228,10 @@ func TestPendingChanges(t *testing.T) {
 	git(dir, "init", "-q", "-b", "main", origin)
 	git(origin, "commit", "-q", "--allow-empty", "-m", "first")
 	git(dir, "clone", "-q", origin, clone)
-	fakeDocker(t, map[string]http.HandlerFunc{
-		"GET /containers/json": reply(200, `[{"Labels":{"com.docker.compose.project.working_dir":"`+clone+`"}}]`),
-	})
+	if _, err := pendingChanges(t.Context(), "dev"); err == nil {
+		t.Error("worked without INSTALL_DIR")
+	}
+	t.Setenv("INSTALL_DIR", clone)
 	if got, err := pendingChanges(t.Context(), "dev"); err != nil || len(got) != 0 {
 		t.Error(got, err)
 	}

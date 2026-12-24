@@ -6,6 +6,7 @@ services:
     env_file: .env
     environment:
       HOST_NSENTER: "true"
+      INSTALL_DIR: ${PWD} # lets the panel update itself with install.sh
     # These three give the panel root on the host: it needs that to run apt and
     # open a host shell. Treat the panel password like the root password.
     privileged: true

@@ -6,6 +6,7 @@ set -eu
 main() {
   cd "$(dirname "$0")"
   dir=$(pwd)
+  export PWD="$dir" # docker-compose.yml passes it to the panel
   if [ "$(id -u)" != 0 ]; then
     echo "Uruchom jako root: sudo ./install.sh" >&2
     exit 1

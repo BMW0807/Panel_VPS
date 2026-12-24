@@ -7,23 +7,20 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
 
-// installDir finds the panel's checkout on the host: Docker Compose records it
-// on the panel's own container.
-func installDir(ctx context.Context) (string, error) {
-	var list []struct{ Labels map[string]string }
-	if err := dockerGet(ctx, "/containers/json?filters="+url.QueryEscape(`{"label":["vps-panel=true"]}`), &list); err != nil {
-		return "", err
+// installDir is the panel's checkout on the host. Its install.sh runs as root, so
+// the path comes only from our own docker-compose.yml, never from container
+// labels: any image can set those.
+func installDir() (string, error) {
+	dir := os.Getenv("INSTALL_DIR")
+	if !filepath.IsAbs(dir) {
+		return "", errors.New("panel nie zna swojego katalogu, uruchom na serwerze ./install.sh")
 	}
-	for _, c := range list {
-		if dir := c.Labels["com.docker.compose.project.working_dir"]; dir != "" {
-			return dir, nil
-		}
-	}
-	return "", errors.New("panel nie został uruchomiony przez docker compose, zaktualizuj go ręcznie")
+	return dir, nil
 }
 
 type systemState struct {
@@ -46,7 +43,7 @@ func systemInfo(w http.ResponseWriter, r *http.Request) {
 func pendingChanges(ctx context.Context, version string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	dir, err := installDir(ctx)
+	dir, err := installDir()
 	if err != nil {
 		return nil, err
 	}
@@ -72,8 +69,8 @@ func pendingChanges(ctx context.Context, version string) ([]string, error) {
 	return strings.Split(out, "\n"), nil
 }
 
-func startUpdate(w http.ResponseWriter, r *http.Request) {
-	dir, err := installDir(r.Context())
+func startUpdate(w http.ResponseWriter, _ *http.Request) {
+	dir, err := installDir()
 	if err != nil {
 		fail(w, http.StatusConflict, err.Error())
 		return
