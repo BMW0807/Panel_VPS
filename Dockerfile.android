@@ -19,7 +19,7 @@ RUN npx tauri android build --apk --target aarch64
 # The key file itself is the secret; its password only satisfies keytool.
 CMD ["sh", "-ec", "\
   key=/release/android.keystore; \
-  [ -f $key ] || keytool -genkeypair -keystore $key -alias panel -storepass vps-panel -dname CN=vps-panel -keyalg RSA -keysize 4096 -validity 10000; \
+  [ -f $key ] || (umask 077; keytool -genkeypair -keystore $key -alias panel -storepass vps-panel -dname CN=vps-panel -keyalg RSA -keysize 4096 -validity 10000); \
   tools=$ANDROID_HOME/build-tools/36.0.0; \
   $tools/zipalign -f -p 4 $(find src-tauri/gen/android/app/build/outputs/apk -name '*-unsigned.apk') /tmp/a.apk; \
   $tools/apksigner sign --ks $key --ks-pass pass:vps-panel --out /release/panel-vps.apk /tmp/a.apk; \

@@ -74,8 +74,8 @@ func (c config) signingKey(s authState) []byte {
 	return mac.Sum(nil)
 }
 
-// change saves a modified state and then starts using it.
-func (a *auth) change(fn func(*authState)) error {
+// change saves a modified state, starts using it and returns it.
+func (a *auth) change(fn func(*authState)) (authState, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	next := a.state
@@ -84,10 +84,10 @@ func (a *auth) change(fn func(*authState)) error {
 	maps.DeleteFunc(next.Revoked, func(_ string, expires int64) bool { return expires < time.Now().Unix() })
 	fn(&next)
 	if err := next.save(); err != nil {
-		return err
+		return next, err
 	}
 	a.state = next
-	return nil
+	return next, nil
 }
 
 var totpEncoding = base32.StdEncoding.WithPadding(base32.NoPadding)
@@ -108,9 +108,14 @@ var (
 	errTooManyCodes = errors.New("Za dużo błędnych kodów. Odczekaj minutę.")
 )
 
-// useCode accepts each code once. Wrong codes are limited across all addresses:
-// six digits are few enough to guess from many at the same time.
-func (a *auth) useCode(secret, code string) error {
+// Wrong codes allowed per minute at login, from all addresses together: six
+// digits are few enough to guess from many at once. Someone who knows the password
+// can use this up to keep the owner out, but the log then tells to change it.
+const badCodesPerMin = 10
+
+// useCode accepts each code once. bad counts the wrong ones; login and settings
+// have separate counters, so a stranger cannot block a signed-in owner.
+func (a *auth) useCode(secret, code string, bad *int) error {
 	key, err := totpEncoding.DecodeString(secret)
 	if err != nil || len(key) != 20 {
 		return errBadCode
@@ -118,7 +123,7 @@ func (a *auth) useCode(secret, code string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.tick()
-	if a.badCodes >= attemptsPerMin {
+	if *bad >= badCodesPerMin {
 		return errTooManyCodes
 	}
 	code = strings.ReplaceAll(code, " ", "")
@@ -129,7 +134,7 @@ func (a *auth) useCode(secret, code string) error {
 			return nil
 		}
 	}
-	a.badCodes++
+	*bad++
 	return errBadCode
 }
 
@@ -172,20 +177,23 @@ func (a *auth) setTwoFactor(w http.ResponseWriter, r *http.Request, enabled bool
 	if enabled {
 		in.Secret, next = current, ""
 	}
-	if err := a.useCode(in.Secret, in.Code); err != nil {
+	if err := a.useCode(in.Secret, in.Code, &a.badSettings); err != nil {
 		fail(w, http.StatusForbidden, err.Error())
 		return
 	}
-	if err := a.change(func(s *authState) { s.TOTP = next }); err != nil {
+	// The new Sessions value matters: without it, turning 2FA off would bring back
+	// the old signing key, and with it the sessions that turning it on had ended.
+	state, err := a.change(func(s *authState) { s.TOTP, s.Sessions = next, rand.Text() })
+	if err != nil {
 		fail(w, http.StatusInternalServerError, "Nie udało się zapisać ustawienia: "+err.Error())
 		return
 	}
-	a.sendToken(w)
+	a.sendToken(w, state)
 }
 
 func (a *auth) logout(w http.ResponseWriter, r *http.Request) {
 	s := r.Context().Value(sessionKey{}).(session)
-	if err := a.change(func(state *authState) { state.Revoked[s.id] = s.expires.Unix() }); err != nil {
+	if _, err := a.change(func(state *authState) { state.Revoked[s.id] = s.expires.Unix() }); err != nil {
 		fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -193,7 +201,7 @@ func (a *auth) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *auth) logoutAll(w http.ResponseWriter, _ *http.Request) {
-	if err := a.change(func(s *authState) { s.Sessions = rand.Text() }); err != nil {
+	if _, err := a.change(func(s *authState) { s.Sessions = rand.Text() }); err != nil {
 		fail(w, http.StatusInternalServerError, "Nie udało się wylogować urządzeń: "+err.Error())
 		return
 	}

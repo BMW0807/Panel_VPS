@@ -32,9 +32,10 @@ type auth struct {
 	state    authState
 	window   time.Time
 	attempts map[string]int
-	badCodes int           // wrong two-factor codes in this window
-	lastStep int64         // last two-factor code used
-	hashing  chan struct{} // one slot per password check in progress
+	// Wrong two-factor codes in this window.
+	badLogin, badSettings int
+	lastStep              int64         // last two-factor code used
+	hashing               chan struct{} // one slot per password check in progress
 }
 
 // session is the login behind a request.
@@ -61,7 +62,7 @@ func (a *auth) allow(ip string) bool {
 
 func (a *auth) tick() {
 	if time.Since(a.window) > time.Minute {
-		a.window, a.attempts, a.badCodes = time.Now(), map[string]int{}, 0
+		a.window, a.attempts, a.badLogin, a.badSettings = time.Now(), map[string]int{}, 0, 0
 	}
 }
 
@@ -113,14 +114,16 @@ func (a *auth) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnauthorized, "Nieprawidłowy login lub hasło.")
 		return
 	}
+	// One snapshot for the check and the token: if the settings change in between,
+	// the token is signed with the old key and does not work.
 	a.mu.Lock()
-	secret := a.state.TOTP
+	state := a.state
 	a.mu.Unlock()
-	if secret != "" {
+	if state.TOTP != "" {
 		err := errors.New("Podaj kod z aplikacji uwierzytelniającej.")
 		if in.Code != "" {
-			if err = a.useCode(secret, in.Code); err != nil {
-				log.Printf("nieudane logowanie z %s: hasło dobre, zły kod 2FA", clientIP(r))
+			if err = a.useCode(state.TOTP, in.Code, &a.badLogin); err != nil {
+				log.Printf("nieudane logowanie z %s: hasło dobre, zły kod 2FA; jeśli to nie Ty, zmień hasło", clientIP(r))
 			}
 		}
 		if err != nil {
@@ -129,18 +132,16 @@ func (a *auth) login(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	log.Printf("zalogowano z %s", clientIP(r))
-	a.sendToken(w)
+	a.sendToken(w, state)
 }
 
-func (a *auth) sendToken(w http.ResponseWriter) {
-	a.mu.Lock()
-	key := a.signingKey(a.state)
-	a.mu.Unlock()
+// sendToken signs a token for the state that was checked, not the current one.
+func (a *auth) sendToken(w http.ResponseWriter, state authState) {
 	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
 		ID:        rand.Text(),
 		Subject:   a.user,
 		ExpiresAt: jwt.NewNumericDate(time.Now().Add(tokenTTL)),
-	}).SignedString(key)
+	}).SignedString(a.signingKey(state))
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err.Error())
 		return

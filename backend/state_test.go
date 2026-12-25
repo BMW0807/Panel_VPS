@@ -85,13 +85,39 @@ func TestTwoFactorLogin(t *testing.T) {
 
 	// Guessing is limited even when every guess comes from another address.
 	a := newAuth(c)
-	for range attemptsPerMin {
-		if err := a.useCode(made.Secret, "x"); err != errBadCode {
+	for range badCodesPerMin {
+		if err := a.useCode(made.Secret, "x", &a.badLogin); err != errBadCode {
 			t.Error(err)
 		}
 	}
-	if err := a.useCode(made.Secret, code(1)); err != errTooManyCodes {
+	if err := a.useCode(made.Secret, code(1), &a.badLogin); err != errTooManyCodes {
 		t.Error("guessing is not limited:", err)
+	}
+
+	if err := a.useCode(made.Secret, code(1), &a.badSettings); err != nil {
+		t.Error("guessing at login blocks the signed-in owner:", err)
+	}
+
+	// A login overtaken by a change of settings must not end up signed in.
+	before := a.state
+	a.change(func(s *authState) { s.Sessions = "new" })
+	rec := httptest.NewRecorder()
+	a.sendToken(rec, before)
+	var late struct{ Token string }
+	json.Unmarshal(rec.Body.Bytes(), &late)
+	if _, ok := a.verify(late.Token); ok || late.Token == "" {
+		t.Error("token for outdated settings accepted")
+	}
+
+	// Turning 2FA off must not bring back sessions from before it was on.
+	w = call(h, "POST", "/api/2fa/disable", `{"code":"`+code(1)+`"}`, auth(made.Token)...)
+	if w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	for _, token := range []string{first, other, made.Token} {
+		if w := call(h, "GET", "/api/job", "", auth(token)...); w.Code != 401 {
+			t.Error("an ended session works again", w.Code)
+		}
 	}
 
 	os.WriteFile(hostRoot+stateFile, []byte("{"), 0o600)
@@ -220,7 +246,7 @@ func TestUpdateNeedsRootOwnedFiles(t *testing.T) {
 	if w := call(http.HandlerFunc(startUpdate), "POST", "/", ""); w.Code != 409 || !strings.Contains(w.Body.String(), "root") {
 		t.Error(w.Code, w.Body)
 	}
-	if err := rootOnly("/usr/bin/env"); err != nil {
-		t.Error(err)
+	if err := rootOnly("", "/usr/lib/systemd"); err != nil {
+		t.Error(err) // root-owned, as on any system
 	}
 }

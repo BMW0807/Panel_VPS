@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"net/url"
@@ -75,15 +76,42 @@ func pendingChanges(ctx context.Context, version string) ([]string, error) {
 	return strings.Split(out, "\n"), nil
 }
 
-func rootOnly(name string) error {
-	info, err := os.Lstat(name)
-	if err != nil {
-		return err
+// rootOnly checks that nobody but root can change dir, anything in it (install.sh
+// builds and runs all of it, and .git holds hooks) or the directories above it.
+func rootOnly(root, dir string) error {
+	check := func(name string, info fs.FileInfo) error {
+		// Permissions of a link mean nothing; its owner does.
+		writable := info.Mode()&fs.ModeSymlink == 0 && info.Mode().Perm()&0o022 != 0
+		if info.Sys().(*syscall.Stat_t).Uid != 0 || writable {
+			return errors.New(strings.TrimPrefix(name, root) + " może zmienić ktoś inny niż root")
+		}
+		return nil
 	}
-	if info.Sys().(*syscall.Stat_t).Uid != 0 || info.Mode()&fs.ModeSymlink != 0 || info.Mode().Perm()&0o022 != 0 {
-		return errors.New("może zmienić ktoś inny niż root")
+	for up := filepath.Dir(dir); ; up = filepath.Dir(up) {
+		info, err := os.Stat(root + up)
+		if err != nil {
+			return err
+		}
+		if err := check(root+up, info); err != nil {
+			return fmt.Errorf("%w. Przenieś panel do /opt/panel-vps i uruchom tam ./install.sh", err)
+		}
+		if up == "/" {
+			break
+		}
 	}
-	return nil
+	return filepath.WalkDir(root+dir, func(name string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := e.Info()
+		if err != nil {
+			return err
+		}
+		if err := check(name, info); err != nil {
+			return fmt.Errorf("%w. Wykonaj na serwerze: chown -R root:root %s && chmod -R go-w %s", err, dir, dir)
+		}
+		return nil
+	})
 }
 
 func startUpdate(w http.ResponseWriter, _ *http.Request) {
@@ -92,12 +120,9 @@ func startUpdate(w http.ResponseWriter, _ *http.Request) {
 		fail(w, http.StatusConflict, err.Error())
 		return
 	}
-	// Whoever can change these files would otherwise run code as root.
-	for _, name := range []string{dir, filepath.Join(dir, "install.sh")} {
-		if err := rootOnly(hostRoot + name); err != nil {
-			fail(w, http.StatusConflict, "Aktualizacja wstrzymana: "+name+" "+err.Error()+". Wykonaj na serwerze: chown -R root:root "+dir+" && chmod -R go-w "+dir)
-			return
-		}
+	if err := rootOnly(hostRoot, dir); err != nil {
+		fail(w, http.StatusConflict, "Aktualizacja wstrzymana: "+err.Error())
+		return
 	}
 	if _, err := os.Stat(hostRoot + "/run/systemd/system"); err != nil {
 		fail(w, http.StatusConflict, "Aktualizacja z panelu wymaga systemd. Uruchom na serwerze ./install.sh")
