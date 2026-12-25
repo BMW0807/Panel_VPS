@@ -100,7 +100,12 @@ func TestTwoFactorLogin(t *testing.T) {
 
 	// A login overtaken by a change of settings must not end up signed in.
 	before := a.state
-	a.change(func(s *authState) { s.Sessions = "new" })
+	ended := httptest.NewRequest("POST", "/", nil)
+	ended.Header.Set("Authorization", "Bearer "+first)
+	if _, err := a.change(ended, func(*authState) error { return nil }); err != errStale {
+		t.Error("an ended session changed the settings:", err)
+	}
+	a.state.Sessions = "new"
 	rec := httptest.NewRecorder()
 	a.sendToken(rec, before)
 	var late struct{ Token string }
@@ -246,7 +251,14 @@ func TestUpdateNeedsRootOwnedFiles(t *testing.T) {
 	if w := call(http.HandlerFunc(startUpdate), "POST", "/", ""); w.Code != 409 || !strings.Contains(w.Body.String(), "root") {
 		t.Error(w.Code, w.Body)
 	}
-	if err := rootOnly("", "/usr/lib/systemd"); err != nil {
-		t.Error(err) // root-owned, as on any system
+	if err := rootOnly("", "/proc/sys/vm"); err != nil {
+		t.Error(err) // root-owned on any Linux
 	}
+	if err := rootOnly("", "/proc/mounts"); err == nil || !strings.Contains(err.Error(), "dowiązaniem") {
+		t.Error("link accepted:", err) // /proc/mounts is a root-owned link
+	}
+	if err := rootOnly("", "/proc/self/net"); err == nil || !strings.Contains(err.Error(), "/proc/self jest dowiązaniem") {
+		t.Error("link above accepted:", err)
+	}
+
 }

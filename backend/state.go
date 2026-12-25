@@ -74,15 +74,23 @@ func (c config) signingKey(s authState) []byte {
 	return mac.Sum(nil)
 }
 
-// change saves a modified state, starts using it and returns it.
-func (a *auth) change(fn func(*authState)) (authState, error) {
+var errStale = errors.New("Sesja wygasła lub ustawienia zmieniły się w międzyczasie. Odśwież stronę.")
+
+// change saves a modified state, starts using it and returns it. The login behind
+// the request is checked again under the same lock: it may have just been ended.
+func (a *auth) change(r *http.Request, fn func(*authState) error) (authState, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if _, ok := a.verifyLocked(bearer(r)); !ok {
+		return a.state, errStale
+	}
 	next := a.state
 	next.Revoked = map[string]int64{}
 	maps.Copy(next.Revoked, a.state.Revoked)
 	maps.DeleteFunc(next.Revoked, func(_ string, expires int64) bool { return expires < time.Now().Unix() })
-	fn(&next)
+	if err := fn(&next); err != nil {
+		return a.state, err
+	}
 	if err := next.save(); err != nil {
 		return next, err
 	}
@@ -183,7 +191,13 @@ func (a *auth) setTwoFactor(w http.ResponseWriter, r *http.Request, enabled bool
 	}
 	// The new Sessions value matters: without it, turning 2FA off would bring back
 	// the old signing key, and with it the sessions that turning it on had ended.
-	state, err := a.change(func(s *authState) { s.TOTP, s.Sessions = next, rand.Text() })
+	state, err := a.change(r, func(s *authState) error {
+		if s.TOTP != current {
+			return errStale
+		}
+		s.TOTP, s.Sessions = next, rand.Text()
+		return nil
+	})
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "Nie udało się zapisać ustawienia: "+err.Error())
 		return
@@ -193,15 +207,15 @@ func (a *auth) setTwoFactor(w http.ResponseWriter, r *http.Request, enabled bool
 
 func (a *auth) logout(w http.ResponseWriter, r *http.Request) {
 	s := r.Context().Value(sessionKey{}).(session)
-	if _, err := a.change(func(state *authState) { state.Revoked[s.id] = s.expires.Unix() }); err != nil {
+	if _, err := a.change(r, func(state *authState) error { state.Revoked[s.id] = s.expires.Unix(); return nil }); err != nil {
 		fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (a *auth) logoutAll(w http.ResponseWriter, _ *http.Request) {
-	if _, err := a.change(func(s *authState) { s.Sessions = rand.Text() }); err != nil {
+func (a *auth) logoutAll(w http.ResponseWriter, r *http.Request) {
+	if _, err := a.change(r, func(s *authState) error { s.Sessions = rand.Text(); return nil }); err != nil {
 		fail(w, http.StatusInternalServerError, "Nie udało się wylogować urządzeń: "+err.Error())
 		return
 	}

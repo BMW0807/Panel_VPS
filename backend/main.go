@@ -126,7 +126,11 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 // readJSON decodes a small request body, or answers with an error.
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(v) != nil {
+	body := http.NewResponseController(w)
+	body.SetReadDeadline(time.Now().Add(strangerTimeout))
+	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(v)
+	body.SetReadDeadline(time.Time{}) // a passed deadline would cancel a slow task
+	if err != nil {
 		fail(w, http.StatusBadRequest, "Nieprawidłowe żądanie.")
 		return false
 	}

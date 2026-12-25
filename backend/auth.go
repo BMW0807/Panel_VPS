@@ -163,6 +163,10 @@ func bearer(r *http.Request) string {
 func (a *auth) verify(token string) (*jwt.RegisteredClaims, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	return a.verifyLocked(token)
+}
+
+func (a *auth) verifyLocked(token string) (*jwt.RegisteredClaims, bool) {
 	claims := &jwt.RegisteredClaims{}
 	_, err := jwt.ParseWithClaims(token, claims,
 		func(*jwt.Token) (any, error) { return a.signingKey(a.state), nil },

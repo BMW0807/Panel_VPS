@@ -80,15 +80,18 @@ func pendingChanges(ctx context.Context, version string) ([]string, error) {
 // builds and runs all of it, and .git holds hooks) or the directories above it.
 func rootOnly(root, dir string) error {
 	check := func(name string, info fs.FileInfo) error {
-		// Permissions of a link mean nothing; its owner does.
-		writable := info.Mode()&fs.ModeSymlink == 0 && info.Mode().Perm()&0o022 != 0
+		// A link could lead to files that this check never sees.
+		if info.Mode()&fs.ModeSymlink != 0 {
+			return errors.New(strings.TrimPrefix(name, root) + " jest dowiązaniem, a musi być zwykłym plikiem lub katalogiem")
+		}
+		writable := info.Mode().Perm()&0o022 != 0
 		if info.Sys().(*syscall.Stat_t).Uid != 0 || writable {
 			return errors.New(strings.TrimPrefix(name, root) + " może zmienić ktoś inny niż root")
 		}
 		return nil
 	}
 	for up := filepath.Dir(dir); ; up = filepath.Dir(up) {
-		info, err := os.Stat(root + up)
+		info, err := os.Lstat(root + up)
 		if err != nil {
 			return err
 		}
