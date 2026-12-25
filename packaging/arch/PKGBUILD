@@ -1,6 +1,6 @@
 # Pakiet dla CachyOS i Arch Linux. W tym katalogu uruchom: makepkg -si
 pkgname=panel-vps
-pkgver=0.5.0
+pkgver=0.6.0
 pkgrel=1
 pkgdesc='Panel do zarządzania serwerem VPS'
 arch=(x86_64)

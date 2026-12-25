@@ -68,6 +68,7 @@ func routes(c config) http.Handler {
 	api.HandleFunc("GET /api/services", listServices)
 	api.HandleFunc("POST /api/services/{unit}/{action}", serviceAction)
 	api.HandleFunc("GET /api/system", systemInfo)
+	api.HandleFunc("GET /api/app/{file}", downloadApp)
 	api.HandleFunc("POST /api/system/update", startUpdate)
 	api.HandleFunc("POST /api/system/cleanup", cleanImages)
 	api.HandleFunc("POST /api/system/reboot", reboot)

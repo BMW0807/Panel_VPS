@@ -10,9 +10,10 @@ COPY frontend ./
 # `android init` generates a stock project; swap in our icons and activity
 RUN npx tauri android init --ci \
   && cp -r src-tauri/icons/android/. src-tauri/gen/android/app/src/main/res/ \
-  && cp src-tauri/android/MainActivity.kt src-tauri/gen/android/app/src/main/java/com/vpspanel/app/ \
+  && cp src-tauri/android/*.kt src-tauri/gen/android/app/src/main/java/com/vpspanel/app/ \
   && cp src-tauri/android/data_extraction_rules.xml src-tauri/gen/android/app/src/main/res/xml/ \
   && sed -i 's|<application|<application android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules"|' src-tauri/gen/android/app/src/main/AndroidManifest.xml \
+  && sed -i 's|<application|<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    <application|' src-tauri/gen/android/app/src/main/AndroidManifest.xml \
   && grep -q 'allowBackup="false"' src-tauri/gen/android/app/src/main/AndroidManifest.xml
 RUN npx tauri android build --apk --target aarch64
 # Signing happens at run time, so the key never becomes part of the image.

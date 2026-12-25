@@ -104,15 +104,13 @@ Próby logowania, także nieudane, z adresami IP pokazuje `docker compose logs p
 
 Najpierw zainstaluj panel na serwerze. Przy logowaniu w aplikacji podaj adres panelu, np. `panel.mojadomena.pl`, a przy tunelu SSH `http://localhost:8080`.
 
-**Windows, macOS i Linux, gotowe instalatory.** Buduje je GitHub:
+**Gotowe instalatory** są na stronie [Releases](https://github.com/BMW0807/Panel_VPS/releases/latest): `.exe` (Windows), `.dmg` (macOS z procesorem Apple), `.deb`, `.rpm` lub `.AppImage` (Linux) i `.pkg.tar.zst` (CachyOS, Arch: `sudo pacman -U plik`).
 
-1. W repozytorium otwórz zakładkę **Actions**, wybierz **Aplikacja na komputer** i kliknij **Run workflow**.
-2. Gdy zadanie się skończy, otwórz je i pobierz plik z sekcji **Artifacts**.
-3. Rozpakuj go i uruchom instalator: `.exe` (Windows), `.dmg` (macOS), `.deb`, `.rpm` lub `.AppImage` (Linux).
+**Aktualizacja.** Aplikacja sama sprawdza, czy jest nowsza wersja, i pokazuje o tym pasek. Kliknij **Serwer → Zaktualizuj aplikację**. Plik pobiera się przez Twój panel, a aplikacja instaluje go tylko z prawidłowym podpisem. Linux poprosi o hasło administratora (poza AppImage). Działa od wersji 0.6.0, starszą zaktualizuj raz ręcznie.
 
 Instalatory nie są podpisane, więc Windows i macOS ostrzegą przy pierwszym uruchomieniu.
 
-**CachyOS i Arch Linux, pakiet pacmana.** Buduje się z pobranego repozytorium i pojawia w menu aplikacji:
+**CachyOS i Arch Linux, własny pakiet.** Buduje się z pobranego repozytorium i pojawia w menu aplikacji:
 
 ```sh
 cd packaging/arch
@@ -133,6 +131,10 @@ npx tauri build --no-bundle
 ## 4. Aplikacja na Androida
 
 Aplikacja łączy się tylko przez HTTPS, więc panel musi mieć domenę (opcja A lub C).
+
+Gotowy plik `-android.apk` jest na stronie [Releases](https://github.com/BMW0807/Panel_VPS/releases/latest). Późniejsze wersje zainstalujesz przyciskiem **Serwer → Zaktualizuj aplikację**; za pierwszym razem Android poprosi o zgodę na instalowanie aplikacji z tego źródła. Własna kompilacja ma inny podpis, więc nie zaktualizuje się z Releases.
+
+Poniżej opis własnej kompilacji.
 
 **Krok 1.** Zbuduj APK na komputerze z Dockerem. Potrzeba ok. 10 GB wolnego miejsca:
 
@@ -237,6 +239,14 @@ cd backend && go test ./...
 
 Bez kontenera panel działa z uprawnieniami użytkownika, który go uruchomił. `apt` wymaga roota.
 
+### Wydanie nowej wersji aplikacji
+
+1. Podnieś wersję w `package.json`, `package-lock.json`, `tauri.conf.json`, `Cargo.toml`, `Cargo.lock` i `PKGBUILD`, wypchnij zmiany.
+2. Uruchom **Actions → Aplikacja na komputer** i zbuduj lokalnie APK oraz pakiet pacmana do `release/`.
+3. `./release.sh <numer zadania>` podpisze pliki i opublikuje wydanie.
+
+Klucze `release/updater.key` i `release/android.keystore` istnieją tylko na Twoim komputerze. Zrób ich kopię w bezpiecznym miejscu: bez nich zainstalowane aplikacje nie przyjmą już aktualizacji.
+
 ## Budowa
 
 ```
@@ -253,6 +263,7 @@ backend/            Go: REST, WebSockety, jeden plik na moduł
   packages.go       apt
   services.go       usługi systemd
   system.go         aktualizacja panelu, obrazy, restart
+  app.go            pobieranie aplikacji z GitHuba
   job.go            długie operacje, jedna naraz, z logiem
   terminal.go       powłoka hosta przez PTY
   host.go           uruchamianie poleceń na hoście (nsenter)
@@ -278,6 +289,7 @@ frontend/src-tauri/ powłoka Tauri 2 dla komputera i Androida
 | POST | `/api/backups/{file}/restore` | przywraca kopię |
 | GET, POST | `/api/services`, `/api/services/{unit}/{action}` | usługi systemowe |
 | GET, POST | `/api/system`, `/api/system/update`, `cleanup`, `reboot` | wersja, aktualizacja, obrazy, restart |
+| GET | `/api/app/{file}` | aplikacje na komputer i Androida z najnowszego wydania |
 | GET | `/api/packages?q=` | zainstalowane lub wyniki wyszukiwania |
 | GET | `/api/packages/{name}/removal` | co zniknie razem z pakietem |
 | POST | `/api/packages/job` | start operacji `apt` |

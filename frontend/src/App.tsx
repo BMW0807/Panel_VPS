@@ -1,6 +1,7 @@
 import { Activity, Box, Cog, Gamepad2, LogOut, Package, Pickaxe, Server, SquareTerminal } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { request, session, useMetrics } from './api'
+import { useAppRelease } from './AppUpdate'
 import { Containers } from './Containers'
 import { Dashboard } from './Dashboard'
 import { Games } from './Games'
@@ -26,6 +27,7 @@ const currentView = () => views.find((v) => v.hash === location.hash)?.hash ?? v
 
 function Shell() {
   const { samples, online } = useMetrics()
+  const app = useAppRelease()
   const [view, setView] = useState(currentView)
   const [terminalOpened, setTerminalOpened] = useState(view === '#terminal')
   useEffect(() => {
@@ -71,6 +73,14 @@ function Shell() {
         {!online && samples.length > 0 && (
           <p role="status" className="bg-raised px-4 py-2 text-center">
             Utracono połączenie z serwerem. Łączę ponownie…
+          </p>
+        )}
+        {app.newer && view !== '#serwer' && (
+          <p role="status" className="bg-raised px-4 py-2 text-center">
+            Jest nowa wersja aplikacji: {app.release!.version}.{' '}
+            <a className="underline" href="#serwer">
+              Zaktualizuj
+            </a>
           </p>
         )}
         <JobProvider>

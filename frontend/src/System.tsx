@@ -1,5 +1,6 @@
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
 import { bytes, isApp, request, session } from './api'
+import { appDownloads, appVersion, installApp, useAppRelease } from './AppUpdate'
 import { useJobs } from './Job'
 import { TwoFactorDialog } from './TwoFactor'
 import { Confirm, ErrorNote, PageTitle, type Question } from './ui'
@@ -28,6 +29,9 @@ export function System() {
   const [twoFactor, setTwoFactor] = useState<boolean>()
   const [changing2fa, setChanging2fa] = useState(false)
   const [question, setQuestion] = useState<Question>()
+
+  const app = useAppRelease()
+  const [installing, setInstalling] = useState(false)
 
   const load = useCallback(() => request<Info>('/api/system').then(setInfo, (e) => setError(e.message)), [])
   useEffect(() => void load(), [load])
@@ -60,6 +64,17 @@ export function System() {
       setError((e as Error).message)
     }
     setCleaning(false)
+  }
+
+  const updateApp = async () => {
+    setInstalling(true)
+    setError('')
+    try {
+      await installApp(app.release!)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e)) // Tauri rejects with plain text
+    }
+    setInstalling(false)
   }
 
   const update = () => {
@@ -107,6 +122,35 @@ export function System() {
             `Masz najnowszą wersję (${info.version}).`
           )}
         </Row>
+        {isApp ? (
+          <Row
+            title="Aktualizacja aplikacji"
+            action={
+              <button className="btn btn-primary" disabled={!app.newer || installing} onClick={updateApp}>
+                {installing ? 'Pobieram…' : 'Zaktualizuj aplikację'}
+              </button>
+            }
+          >
+            {app.newer
+              ? `Dostępna wersja ${app.release!.version}, masz ${appVersion}. Aplikacja pobierze ją przez ten serwer i poprosi o zgodę na instalację.`
+              : app.release
+                ? `Masz najnowszą wersję aplikacji (${appVersion}).`
+                : app.error
+                  ? `Masz wersję ${appVersion}. Nie udało się sprawdzić nowszej: ${app.error}`
+                  : 'Sprawdzam, czy jest nowsza wersja…'}
+          </Row>
+        ) : (
+          <Row
+            title="Aplikacje na komputer i Androida"
+            action={
+              <a className="btn" href={appDownloads} target="_blank" rel="noreferrer">
+                Pobierz aplikacje
+              </a>
+            }
+          >
+            Po zainstalowaniu aktualizują się w tej samej zakładce.
+          </Row>
+        )}
         <Row
           title="Logowanie dwuetapowe"
           action={

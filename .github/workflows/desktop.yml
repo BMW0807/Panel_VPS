@@ -24,7 +24,11 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev patchelf
       - run: npm ci
-      - run: npx tauri build
+      - run: npx tauri build ${{ runner.os == 'macOS' && '--bundles app,dmg' || '' }}
+      # The format in which the installed app updates itself
+      - if: runner.os == 'macOS'
+        run: tar czf "Panel VPS.app.tar.gz" "Panel VPS.app"
+        working-directory: frontend/src-tauri/target/release/bundle/macos
       - uses: actions/upload-artifact@v4
         with:
           name: panel-vps-${{ matrix.os }}
@@ -34,3 +38,4 @@ jobs:
             frontend/src-tauri/target/release/bundle/**/*.AppImage
             frontend/src-tauri/target/release/bundle/**/*.exe
             frontend/src-tauri/target/release/bundle/**/*.dmg
+            frontend/src-tauri/target/release/bundle/**/*.app.tar.gz
