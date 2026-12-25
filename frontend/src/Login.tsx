@@ -5,6 +5,7 @@ import { ErrorNote } from './ui'
 export function Login({ onLogin }: { onLogin: () => void }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [codeNeeded, setCodeNeeded] = useState(false)
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -14,16 +15,24 @@ export function Login({ onLogin }: { onLogin: () => void }) {
     try {
       if (isApp) {
         const typed = String(form.get('server')).trim()
-        localStorage.setItem('server', new URL(/^https?:\/\//.test(typed) ? typed : `https://${typed}`).origin)
+        const url = new URL(/^https?:\/\//.test(typed) ? typed : `https://${typed}`)
+        if (url.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
+          throw new Error('Adres http:// wysłałby hasło bez szyfrowania. Użyj https:// albo tunelu SSH i adresu http://localhost:8080.')
+        localStorage.setItem('server', url.origin)
       }
       const { token } = await request<{ token: string }>('/api/login', 'POST', {
         username: form.get('username'),
         password: form.get('password'),
+        code: form.get('code') ?? '',
       })
       localStorage.setItem('token', token)
       onLogin()
     } catch (e) {
-      setError(e instanceof TypeError ? 'Adres serwera jest nieprawidłowy, przykład: panel.mojadomena.pl' : (e as Error).message)
+      const needed = (e as { codeNeeded?: boolean }).codeNeeded ?? false
+      setCodeNeeded((before) => before || needed)
+      // The first time this is the next step, not a mistake.
+      if (needed && !codeNeeded) setError('')
+      else setError(e instanceof TypeError ? 'Adres serwera jest nieprawidłowy, przykład: panel.mojadomena.pl' : (e as Error).message)
       setBusy(false)
     }
   }
@@ -49,6 +58,12 @@ export function Login({ onLogin }: { onLogin: () => void }) {
           Hasło
           <input className="field" name="password" type="password" required autoComplete="current-password" />
         </label>
+        {codeNeeded && (
+          <label className="grid gap-1.5">
+            Kod z aplikacji uwierzytelniającej
+            <input className="field tabular-nums" name="code" required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,7}" title="6 cyfr" autoFocus />
+          </label>
+        )}
         {error && <ErrorNote>{error}</ErrorNote>}
         <button className="btn btn-primary min-h-10" disabled={busy}>
           {busy ? 'Loguję…' : 'Zaloguj się'}

@@ -8,6 +8,9 @@ import (
 	"github.com/coder/websocket"
 )
 
+// sessionCheck is how soon an open socket notices a sign-out.
+var sessionCheck = 15 * time.Second
+
 // stream upgrades the request and keeps the connection alive while fn runs.
 // An error returned by fn is shown to the client as the close reason.
 func (c config) stream(fn func(context.Context, *websocket.Conn, *http.Request) error) http.HandlerFunc {
@@ -19,15 +22,19 @@ func (c config) stream(fn func(context.Context, *websocket.Conn, *http.Request) 
 			return
 		}
 		defer conn.CloseNow()
-		// An open socket must not outlive the login; without an expiry it closes at once.
-		expires, _ := r.Context().Value(expiryKey{}).(time.Time)
-		ctx, cancel := context.WithDeadline(r.Context(), expires)
+		// An open socket must not outlive the login; without a session it closes at once.
+		login, _ := r.Context().Value(sessionKey{}).(session)
+		ctx, cancel := context.WithDeadline(r.Context(), login.expires)
 		defer cancel()
 		go func() {
 			for ctx.Err() == nil {
+				if !login.valid() {
+					cancel()
+					return
+				}
 				select {
 				case <-ctx.Done():
-				case <-time.After(30 * time.Second):
+				case <-time.After(sessionCheck):
 					pingCtx, done := context.WithTimeout(ctx, 10*time.Second)
 					if conn.Ping(pingCtx) != nil {
 						cancel()

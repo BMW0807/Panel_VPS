@@ -22,6 +22,8 @@ func testServer(t *testing.T) (http.Handler, config) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	hostRoot = t.TempDir() // two-factor settings are saved there
+	t.Cleanup(func() { hostRoot = "" })
 	c := config{user: "admin", passwordHash: string(hash), jwtSecret: bytes.Repeat([]byte("k"), 32),
 		publicDir: t.TempDir(), origins: []string{"tauri://localhost"}}
 	return routes(c), c
@@ -64,10 +66,10 @@ func TestEveryRouteNeedsValidToken(t *testing.T) {
 	}
 	bad := map[string]string{
 		"empty":     "",
-		"expired":   sign(jwt.SigningMethodHS256, c.jwtSecret, "admin", -time.Minute),
+		"expired":   sign(jwt.SigningMethodHS256, c.signingKey(c.state), "admin", -time.Minute),
 		"alg none":  sign(jwt.SigningMethodNone, jwt.UnsafeAllowNoneSignatureType, "admin", time.Hour),
 		"other key": sign(jwt.SigningMethodHS256, []byte("other"), "admin", time.Hour),
-		"other sub": sign(jwt.SigningMethodHS256, c.jwtSecret, "eve", time.Hour),
+		"other sub": sign(jwt.SigningMethodHS256, c.signingKey(c.state), "eve", time.Hour),
 	}
 	for name, token := range bad {
 		for _, path := range []string{"/api/containers", "/api/packages", "/api/job", "/api/system", "/api/backups", "/ws/terminal", "/ws/metrics"} {
@@ -76,7 +78,7 @@ func TestEveryRouteNeedsValidToken(t *testing.T) {
 			}
 		}
 	}
-	good := sign(jwt.SigningMethodHS256, c.jwtSecret, "admin", time.Hour)
+	good := sign(jwt.SigningMethodHS256, c.signingKey(c.state), "admin", time.Hour)
 	if w := call(h, "GET", "/api/job", "", "Sec-WebSocket-Protocol", "panel, "+good); w.Code != 200 {
 		t.Error("valid token rejected", w.Code)
 	}
@@ -162,7 +164,7 @@ func TestSocketClosesWhenTokenExpires(t *testing.T) {
 	srv := httptest.NewServer(h)
 	defer srv.Close()
 	token, _ := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{Subject: "admin",
-		ExpiresAt: jwt.NewNumericDate(time.Now().Add(4 * time.Second))}).SignedString(c.jwtSecret)
+		ExpiresAt: jwt.NewNumericDate(time.Now().Add(4 * time.Second))}).SignedString(c.signingKey(c.state))
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	conn, _, err := websocket.Dial(ctx, srv.URL+"/ws/metrics", &websocket.DialOptions{Subprotocols: []string{"panel", token}})

@@ -10,7 +10,10 @@ COPY frontend ./
 # `android init` generates a stock project; swap in our icons and activity
 RUN npx tauri android init --ci \
   && cp -r src-tauri/icons/android/. src-tauri/gen/android/app/src/main/res/ \
-  && cp src-tauri/android/MainActivity.kt src-tauri/gen/android/app/src/main/java/com/vpspanel/app/
+  && cp src-tauri/android/MainActivity.kt src-tauri/gen/android/app/src/main/java/com/vpspanel/app/ \
+  && cp src-tauri/android/data_extraction_rules.xml src-tauri/gen/android/app/src/main/res/xml/ \
+  && sed -i 's|<application|<application android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules"|' src-tauri/gen/android/app/src/main/AndroidManifest.xml \
+  && grep -q 'allowBackup="false"' src-tauri/gen/android/app/src/main/AndroidManifest.xml
 RUN npx tauri android build --apk --target aarch64
 # Signing happens at run time, so the key never becomes part of the image.
 # The key file itself is the secret; its password only satisfies keytool.
@@ -20,4 +23,4 @@ CMD ["sh", "-ec", "\
   tools=$ANDROID_HOME/build-tools/36.0.0; \
   $tools/zipalign -f -p 4 $(find src-tauri/gen/android/app/build/outputs/apk -name '*-unsigned.apk') /tmp/a.apk; \
   $tools/apksigner sign --ks $key --ks-pass pass:vps-panel --out /release/panel-vps.apk /tmp/a.apk; \
-  rm -f /release/panel-vps.apk.idsig; chown $(stat -c %u:%g /release) /release/panel-vps.apk $key"]
+  rm -f /release/panel-vps.apk.idsig; chown $(stat -c %u:%g /release) /release/panel-vps.apk $key; chmod 600 $key"]

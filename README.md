@@ -87,6 +87,19 @@ location / {
 }
 ```
 
+### Logowanie dwuetapowe
+
+Panel daje pełną władzę nad serwerem, więc włącz je od razu: **Serwer → Logowanie dwuetapowe → Włącz**. Zeskanuj kod w Proton Authenticator, Aegis, Google Authenticator lub podobnej aplikacji i przepisz 6 cyfr. Na tym samym telefonie zamiast skanować wpisz pokazany klucz.
+
+**Zgubiony telefon?** Zaloguj się na serwer przez SSH i wyłącz drugi etap:
+
+```sh
+rm /etc/vps-panel/auth.json
+cd /opt/panel-vps && docker compose restart panel
+```
+
+Próby logowania, także nieudane, z adresami IP pokazuje `docker compose logs panel`.
+
 ## 3. Aplikacja na komputer
 
 Najpierw zainstaluj panel na serwerze. Przy logowaniu w aplikacji podaj adres panelu, np. `panel.mojadomena.pl`, a przy tunelu SSH `http://localhost:8080`.
@@ -208,6 +221,7 @@ Minecraft ma własną zakładkę **Minecraft**, pozostałe gry są w zakładce *
 | Błąd certyfikatu | `docker compose --profile https logs caddy`; sprawdź, czy domena wskazuje na serwer i czy porty 80 i 443 są otwarte |
 | `address already in use` | inny program zajmuje port. Dla 80 i 443 użyj opcji C. Przy 8080 zmień `ADDR` w `.env`; w opcji A zmień też port w `docker-compose.yml` |
 | `dubious ownership` przy aktualizacji | katalog panelu musi należeć do roota: `chown -R root:root /opt/panel-vps` |
+| Kod dwuetapowy jest odrzucany | sprawdź godzinę w telefonie i na serwerze (`timedatectl`). Każdy kod działa raz |
 | „Za dużo prób logowania” | odczekaj minutę |
 | Logowanie działa, ale wykresy i terminal nie | proxy nie przepuszcza WebSocketów, patrz opcja C |
 | Aplikacja: „Brak połączenia z serwerem” | sprawdź adres i to, czy `CORS_ORIGINS` w `.env` zawiera wartości z `.env.example` |
@@ -228,6 +242,7 @@ Bez kontenera panel działa z uprawnieniami użytkownika, który go uruchomił. 
 ```
 backend/            Go: REST, WebSockety, jeden plik na moduł
   auth.go           logowanie, JWT, limit prób, `setup`
+  state.go          logowanie dwuetapowe, wylogowanie urządzeń
   metrics.go        procesor, RAM, dyski, sieć
   docker.go         Docker Engine API przez socket
   create.go         tworzenie kontenerów
@@ -248,6 +263,8 @@ frontend/src-tauri/ powłoka Tauri 2 dla komputera i Androida
 | Metoda | Ścieżka | Działanie |
 |---|---|---|
 | POST | `/api/login` | zwraca token JWT na 12 godzin |
+| POST | `/api/logout`, `/api/logout/all` | kończy tę sesję lub wszystkie |
+| GET, POST | `/api/2fa`, `/api/2fa/secret`, `enable`, `disable` | logowanie dwuetapowe |
 | GET | `/api/containers`, `/api/containers/stats` | lista i zużycie zasobów |
 | POST | `/api/containers/{id}/start`, `stop`, `restart` | akcje |
 | POST | `/api/containers` | pobiera obraz, tworzy i uruchamia kontener |
@@ -272,4 +289,4 @@ frontend/src-tauri/ powłoka Tauri 2 dla komputera i Androida
 - Kontener panelu jest uprzywilejowany i widzi procesy hosta. Inaczej nie mógłby instalować pakietów ani otworzyć powłoki.
 - Operacje `apt` z zakładki Pakiety działają jako osobna usługa systemd, więc przetrwają restart panelu, także przy aktualizacji Dockera. Poleceń z terminala to nie dotyczy: Dockera aktualizuj w zakładce Pakiety.
 - Aktualizacja z panelu pobiera i uruchamia jako root najnowszy kod z gałęzi `main`. Kto może do niej pisać, ten kontroluje serwer, więc włącz na GitHubie logowanie dwuetapowe.
-- Wyloguj usuwa token tylko z tego urządzenia. Aby unieważnić wszystkie, zmień `JWT_SECRET` i zrestartuj panel.
+- **Wyloguj** kończy sesję tego urządzenia, a **Serwer → Wyloguj wszystkie** każdego. Zmiana hasła, włączenie i wyłączenie logowania dwuetapowego też kończą pozostałe sesje.

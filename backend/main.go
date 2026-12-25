@@ -15,6 +15,7 @@ type config struct {
 	addr, user, passwordHash, publicDir string
 	jwtSecret                           []byte
 	origins                             []string
+	state                               authState
 }
 
 func env(key, fallback string) string {
@@ -36,7 +37,9 @@ func loadConfig() (config, error) {
 	if c.passwordHash == "" || len(c.jwtSecret) < 32 {
 		return c, errors.New("brak ADMIN_PASSWORD_HASH lub JWT_SECRET (min. 32 znaki) - wygeneruj plik .env poleceniem: vps-panel setup .env")
 	}
-	return c, nil
+	var err error
+	c.state, err = loadState()
+	return c, err
 }
 
 func routes(c config) http.Handler {
@@ -68,6 +71,12 @@ func routes(c config) http.Handler {
 	api.HandleFunc("POST /api/system/update", startUpdate)
 	api.HandleFunc("POST /api/system/cleanup", cleanImages)
 	api.HandleFunc("POST /api/system/reboot", reboot)
+	api.HandleFunc("GET /api/2fa", auth.twoFactor)
+	api.HandleFunc("POST /api/2fa/secret", auth.newSecret)
+	api.HandleFunc("POST /api/2fa/enable", auth.enableTwoFactor)
+	api.HandleFunc("POST /api/2fa/disable", auth.disableTwoFactor)
+	api.HandleFunc("POST /api/logout", auth.logout)
+	api.HandleFunc("POST /api/logout/all", auth.logoutAll)
 	api.HandleFunc("GET /ws/metrics", c.stream(streamMetrics))
 	api.HandleFunc("GET /ws/containers/{id}/logs", c.stream(streamContainerLogs))
 	api.HandleFunc("GET /ws/job", c.stream(streamJob))
@@ -83,9 +92,14 @@ func routes(c config) http.Handler {
 	return c.headers(mux)
 }
 
+var strangerTimeout = 15 * time.Second
+
 // headers adds security headers and answers CORS preflights.
 func (c config) headers(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Strangers may not hold connections open with unfinished requests; a valid
+		// login lifts the limit.
+		http.NewResponseController(w).SetReadDeadline(time.Now().Add(strangerTimeout))
 		h := w.Header()
 		h.Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
@@ -135,6 +149,6 @@ func main() {
 		log.Fatal(err)
 	}
 	log.Printf("panel nasłuchuje na %s", c.addr)
-	server := &http.Server{Addr: c.addr, Handler: routes(c), ReadHeaderTimeout: 10 * time.Second}
+	server := &http.Server{Addr: c.addr, Handler: routes(c), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	log.Fatal(server.ListenAndServe())
 }

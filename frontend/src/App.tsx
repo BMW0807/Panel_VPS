@@ -1,6 +1,6 @@
 import { Activity, Box, Cog, Gamepad2, LogOut, Package, Pickaxe, Server, SquareTerminal } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { session, useMetrics } from './api'
+import { request, session, useMetrics } from './api'
 import { Containers } from './Containers'
 import { Dashboard } from './Dashboard'
 import { Games } from './Games'
@@ -58,7 +58,10 @@ function Shell() {
           </a>
         ))}
         <button
-          onClick={() => session.logout()}
+          onClick={() => {
+            request('/api/logout', 'POST').catch(() => {}) // ends the session on the server too
+            session.logout()
+          }}
           className="flex min-w-17 flex-1 flex-col items-center gap-1 rounded-md py-2 text-xs text-muted hover:text-ink md:mt-auto md:flex-none md:flex-row md:gap-2.5 md:px-2 md:text-sm"
         >
           <LogOut size={18} aria-hidden /> Wyloguj

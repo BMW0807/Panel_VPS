@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -73,11 +75,29 @@ func pendingChanges(ctx context.Context, version string) ([]string, error) {
 	return strings.Split(out, "\n"), nil
 }
 
+func rootOnly(name string) error {
+	info, err := os.Lstat(name)
+	if err != nil {
+		return err
+	}
+	if info.Sys().(*syscall.Stat_t).Uid != 0 || info.Mode()&fs.ModeSymlink != 0 || info.Mode().Perm()&0o022 != 0 {
+		return errors.New("może zmienić ktoś inny niż root")
+	}
+	return nil
+}
+
 func startUpdate(w http.ResponseWriter, _ *http.Request) {
 	dir, err := installDir()
 	if err != nil {
 		fail(w, http.StatusConflict, err.Error())
 		return
+	}
+	// Whoever can change these files would otherwise run code as root.
+	for _, name := range []string{dir, filepath.Join(dir, "install.sh")} {
+		if err := rootOnly(hostRoot + name); err != nil {
+			fail(w, http.StatusConflict, "Aktualizacja wstrzymana: "+name+" "+err.Error()+". Wykonaj na serwerze: chown -R root:root "+dir+" && chmod -R go-w "+dir)
+			return
+		}
 	}
 	if _, err := os.Stat(hostRoot + "/run/systemd/system"); err != nil {
 		fail(w, http.StatusConflict, "Aktualizacja z panelu wymaga systemd. Uruchom na serwerze ./install.sh")

@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
-import { bytes, isApp, request } from './api'
+import { bytes, isApp, request, session } from './api'
 import { useJobs } from './Job'
+import { TwoFactorDialog } from './TwoFactor'
 import { Confirm, ErrorNote, PageTitle, type Question } from './ui'
 
 type Info = { version: string; changes: string[]; updateError: string }
@@ -24,10 +25,15 @@ export function System() {
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [cleaning, setCleaning] = useState(false)
+  const [twoFactor, setTwoFactor] = useState<boolean>()
+  const [changing2fa, setChanging2fa] = useState(false)
   const [question, setQuestion] = useState<Question>()
 
   const load = useCallback(() => request<Info>('/api/system').then(setInfo, (e) => setError(e.message)), [])
   useEffect(() => void load(), [load])
+  useEffect(() => {
+    request<{ enabled: boolean }>('/api/2fa').then((s) => setTwoFactor(s.enabled), (e) => setError(e.message))
+  }, [])
 
   // The update restarts the panel; when a new version answers, load its interface.
   useEffect(() => {
@@ -102,6 +108,38 @@ export function System() {
           )}
         </Row>
         <Row
+          title="Logowanie dwuetapowe"
+          action={
+            <button className={twoFactor ? 'btn' : 'btn btn-primary'} disabled={twoFactor === undefined} onClick={() => setChanging2fa(true)}>
+              {twoFactor ? 'Wyłącz' : 'Włącz'}
+            </button>
+          }
+        >
+          {twoFactor
+            ? 'Włączone. Przy logowaniu panel prosi też o kod z telefonu.'
+            : 'Wyłączone. Po włączeniu samo hasło nie wystarczy: panel poprosi też o kod, np. z Proton Authenticator.'}
+        </Row>
+        <Row
+          title="Zalogowane urządzenia"
+          action={
+            <button
+              className="btn"
+              onClick={() =>
+                setQuestion({
+                  title: 'Wylogować wszystkie urządzenia?',
+                  body: 'To urządzenie też. Zrób to, jeśli ktoś mógł przejąć dostęp do panelu, i zmień hasło.',
+                  action: 'Wyloguj wszystkie',
+                  run: () => request('/api/logout/all', 'POST').then(() => session.logout(), (e) => setError(e.message)),
+                })
+              }
+            >
+              Wyloguj wszystkie
+            </button>
+          }
+        >
+          Logowanie wygasa samo po 12 godzinach.
+        </Row>
+        <Row
           title="Nieużywane obrazy Dockera"
           action={
             <button
@@ -148,6 +186,16 @@ export function System() {
           Potrzebny na przykład po aktualizacji jądra.
         </Row>
       </div>
+      {changing2fa && (
+        <TwoFactorDialog
+          enabled={twoFactor!}
+          onClose={() => setChanging2fa(false)}
+          onDone={() => {
+            setTwoFactor(!twoFactor)
+            setMessage(twoFactor ? 'Logowanie dwuetapowe wyłączone.' : 'Logowanie dwuetapowe włączone.')
+          }}
+        />
+      )}
       {question && <Confirm question={question} onClose={() => setQuestion(undefined)} />}
     </>
   )

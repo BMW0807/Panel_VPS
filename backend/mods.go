@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bufio"
 	"cmp"
+	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"crypto/sha512"
@@ -139,17 +140,54 @@ func listMods(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-var startingVersion = regexp.MustCompile(`(?i)starting minecraft server version ([\w.-]+)`)
+// Anchored to the start of the line, with nothing but the log's own prefix
+// before it: players can write anything they like in the chat.
+var startingVersion = regexp.MustCompile(`^(?:\[[^\]]*\] ?)*:? ?(?:\(Minecraft\) )?Starting minecraft server version ([\w.-]+)\s*$`)
 
 // minecraftVersion reads the version from the last start's log: the VERSION
-// setting is often just LATEST.
+// setting is often just LATEST. The game begins a new log every midnight, so
+// the line may be in an older, compressed one.
 func minecraftVersion(root *os.Root) string {
-	f, err := openRegular(root, "logs/latest.log")
+	if v := versionInLog(root, "logs/latest.log"); v != "" {
+		return v
+	}
+	entries, _ := fs.ReadDir(root.FS(), "logs")
+	type oldLog struct {
+		name string
+		time time.Time
+	}
+	var logs []oldLog
+	for _, e := range entries {
+		if info, err := e.Info(); err == nil && rotatedLog.MatchString(e.Name()) {
+			logs = append(logs, oldLog{e.Name(), info.ModTime()})
+		}
+	}
+	slices.SortFunc(logs, func(a, b oldLog) int { return b.time.Compare(a.time) })
+	// shortcut: a server running over a year without a restart is not recognised.
+	for _, l := range logs[:min(len(logs), 400)] {
+		if v := versionInLog(root, "logs/"+l.name); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+var rotatedLog = regexp.MustCompile(`^\d{4}-\d\d-\d\d-\d+\.log\.gz$`)
+
+func versionInLog(root *os.Root, name string) string {
+	f, err := openRegular(root, name)
 	if err != nil {
 		return ""
 	}
 	defer f.Close()
-	scanner := bufio.NewScanner(io.LimitReader(f, 4<<20))
+	var content io.Reader = f
+	if strings.HasSuffix(name, ".gz") {
+		if content, err = gzip.NewReader(f); err != nil {
+			return ""
+		}
+	}
+	// Each start begins a new log, so the line is always near the top.
+	scanner := bufio.NewScanner(io.LimitReader(content, 1<<20))
 	for scanner.Scan() {
 		if m := startingVersion.FindStringSubmatch(scanner.Text()); m != nil {
 			return m[1]

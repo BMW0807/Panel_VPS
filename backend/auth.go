@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -27,25 +28,41 @@ const (
 
 type auth struct {
 	config
-	mu       sync.Mutex
+	mu       sync.Mutex // guards everything below except hashing
+	state    authState
 	window   time.Time
 	attempts map[string]int
+	badCodes int           // wrong two-factor codes in this window
+	lastStep int64         // last two-factor code used
 	hashing  chan struct{} // one slot per password check in progress
 }
 
-type expiryKey struct{}
+// session is the login behind a request.
+type session struct {
+	id      string
+	expires time.Time
+	valid   func() bool // false once it was signed out
+}
 
-func newAuth(c config) *auth { return &auth{config: c, hashing: make(chan struct{}, 2)} }
+type sessionKey struct{}
+
+func newAuth(c config) *auth {
+	return &auth{config: c, state: c.state, hashing: make(chan struct{}, 2)}
+}
 
 // allow counts login attempts per IP in one-minute windows.
 func (a *auth) allow(ip string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if time.Since(a.window) > time.Minute {
-		a.window, a.attempts = time.Now(), map[string]int{}
-	}
+	a.tick()
 	a.attempts[ip]++
 	return a.attempts[ip] <= attemptsPerMin
+}
+
+func (a *auth) tick() {
+	if time.Since(a.window) > time.Minute {
+		a.window, a.attempts, a.badCodes = time.Now(), map[string]int{}, 0
+	}
 }
 
 // clientIP identifies the caller for rate limiting. IPv6 is cut to its /64,
@@ -72,7 +89,7 @@ func (a *auth) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusTooManyRequests, "Za dużo prób logowania. Odczekaj minutę.")
 		return
 	}
-	var in struct{ Username, Password string }
+	var in struct{ Username, Password, Code string }
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in) != nil {
 		fail(w, http.StatusBadRequest, "Nieprawidłowe dane logowania.")
 		return
@@ -92,13 +109,38 @@ func (a *auth) login(w http.ResponseWriter, r *http.Request) {
 	<-a.hashing
 	userOK := subtle.ConstantTimeCompare([]byte(in.Username), []byte(a.user)) == 1
 	if !passwordOK || !userOK {
+		log.Printf("nieudane logowanie z %s: zły login lub hasło", clientIP(r))
 		fail(w, http.StatusUnauthorized, "Nieprawidłowy login lub hasło.")
 		return
 	}
+	a.mu.Lock()
+	secret := a.state.TOTP
+	a.mu.Unlock()
+	if secret != "" {
+		err := errors.New("Podaj kod z aplikacji uwierzytelniającej.")
+		if in.Code != "" {
+			if err = a.useCode(secret, in.Code); err != nil {
+				log.Printf("nieudane logowanie z %s: hasło dobre, zły kod 2FA", clientIP(r))
+			}
+		}
+		if err != nil {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": err.Error(), "codeNeeded": true})
+			return
+		}
+	}
+	log.Printf("zalogowano z %s", clientIP(r))
+	a.sendToken(w)
+}
+
+func (a *auth) sendToken(w http.ResponseWriter) {
+	a.mu.Lock()
+	key := a.signingKey(a.state)
+	a.mu.Unlock()
 	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
+		ID:        rand.Text(),
 		Subject:   a.user,
 		ExpiresAt: jwt.NewNumericDate(time.Now().Add(tokenTTL)),
-	}).SignedString(a.jwtSecret)
+	}).SignedString(key)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err.Error())
 		return
@@ -116,17 +158,30 @@ func bearer(r *http.Request) string {
 	return strings.TrimSpace(t)
 }
 
+// verify checks a token against the current state, so it notices a sign-out.
+func (a *auth) verify(token string) (*jwt.RegisteredClaims, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	claims := &jwt.RegisteredClaims{}
+	_, err := jwt.ParseWithClaims(token, claims,
+		func(*jwt.Token) (any, error) { return a.signingKey(a.state), nil },
+		jwt.WithValidMethods([]string{"HS256"}), jwt.WithExpirationRequired(), jwt.WithSubject(a.user))
+	_, revoked := a.state.Revoked[claims.ID]
+	return claims, err == nil && !revoked
+}
+
 func (a *auth) require(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		claims := &jwt.RegisteredClaims{}
-		_, err := jwt.ParseWithClaims(bearer(r), claims,
-			func(*jwt.Token) (any, error) { return a.jwtSecret, nil },
-			jwt.WithValidMethods([]string{"HS256"}), jwt.WithExpirationRequired(), jwt.WithSubject(a.user))
-		if err != nil {
+		token := bearer(r)
+		claims, ok := a.verify(token)
+		if !ok {
 			fail(w, http.StatusUnauthorized, "Sesja wygasła. Zaloguj się ponownie.")
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), expiryKey{}, claims.ExpiresAt.Time)))
+		http.NewResponseController(w).SetReadDeadline(time.Time{}) // uploads may take long
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), sessionKey{}, session{
+			claims.ID, claims.ExpiresAt.Time, func() bool { _, ok := a.verify(token); return ok },
+		})))
 	})
 }
 

@@ -17,11 +17,12 @@ export const session = {
 
 export async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const file = body instanceof Blob
+  const token = session.token
   let res: Response
   try {
     res = await fetch(session.server + path, {
       method,
-      headers: { Authorization: `Bearer ${session.token}`, 'Content-Type': file ? 'application/octet-stream' : 'application/json' },
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': file ? 'application/octet-stream' : 'application/json' },
       body: file || body === undefined ? (body as Blob | undefined) : JSON.stringify(body),
     })
   } catch {
@@ -29,8 +30,9 @@ export async function request<T>(path: string, method = 'GET', body?: unknown): 
   }
   const data = res.status === 204 ? undefined : await res.json().catch(() => undefined)
   if (res.ok) return data as T
-  if (res.status === 401 && path !== '/api/login') session.logout()
-  throw new Error(data?.error ?? `Serwer zwrócił błąd ${res.status}.`)
+  // A late answer to an older token must not end a newer session.
+  if (res.status === 401 && path !== '/api/login' && token === session.token) session.logout()
+  throw Object.assign(new Error(data?.error ?? `Serwer zwrócił błąd ${res.status}.`), { codeNeeded: !!data?.codeNeeded })
 }
 
 export function openSocket(path: string) {
