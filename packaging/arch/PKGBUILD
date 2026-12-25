@@ -8,7 +8,7 @@ url='https://github.com/BMW0807/Panel_VPS'
 license=(custom)
 depends=(webkit2gtk-4.1 gtk3)
 makedepends=(nodejs npm cargo)
-options=(!debug)
+options=(!debug !lto) # the ring library does not link with LTO
 
 # Builds from this checkout, so the package always matches the code next to it.
 build() {
